@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useState } from 'react';
 import type { VaultActivity } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
@@ -28,7 +29,7 @@ export function VaultCardPayments({ cardId }: { cardId: string }) {
             <VaultActivityPages activity={activity} item={cardId} />
           </div>
         ) : (
-          <p className="statement-empty">Nod hasn’t used this card yet.</p>
+          <p className="statement-empty">inferAgent hasn’t used this card yet.</p>
         )}
       </section>
     </>

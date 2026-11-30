@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { Tooltip } from '../components/tooltip';
 import { ResetChat } from '../components/reset-chat';
 import {
@@ -298,7 +299,7 @@ function TaskCards({
   return (
     <article
       className={`message message-assistant${grouped ? ' message-grouped' : ''}`}
-      aria-label="Nod"
+      aria-label="inferAgent"
       data-message-id={id}
       tabIndex={-1}
     >
@@ -2832,7 +2833,7 @@ export function Chat({
           {spendingPaused && trust?.limit && (
             <Notice kind="info">
               You reached your {money(trust.limit.monthlyUsd)} monthly spending limit. Raise or
-              remove it in <a href="/usage">Usage</a>, or ask Nod here.
+              remove it in <a href="/usage">Usage</a>, or ask inferAgent here.
             </Notice>
           )}
           <div

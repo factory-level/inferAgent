@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
@@ -237,7 +238,7 @@ export async function createChatVerification(
         if (waiting)
           throw conflict(
             waiting.channel !== channel
-              ? 'Open the secure payment link in Nod. Nod did not use this code.'
+              ? 'Open the secure payment link in inferAgent. inferAgent did not use this code.'
               : securityCodeOnly,
           );
         await input.persistOrdinary?.(client);

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { PageTitle } from '../components/page-title';
 import { useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -36,12 +37,12 @@ const providers = [
   {
     id: 'telegram' as const,
     name: 'Telegram',
-    description: 'Message Nod in a private chat with your bot.',
+    description: 'Message inferAgent in a private chat with your bot.',
   },
   {
     id: 'whatsapp' as const,
     name: 'WhatsApp',
-    description: 'Chat with Nod in WhatsApp.',
+    description: 'Chat with inferAgent in WhatsApp.',
   },
 ];
 const channelStatus = {
@@ -199,7 +200,7 @@ function ChannelSetupStep({
     <>
       <p>
         Use these same callback settings in Meta, then subscribe the app to messages. Expose only
-        this route; keep the rest of Nod private.
+        this route; keep the rest of inferAgent private.
       </p>
       <Field
         label="Public HTTPS callback"
@@ -344,7 +345,7 @@ function ChannelCard({
                   <DialogTitle>Finish {provider.name} setup</DialogTitle>
                   <DialogDescription>
                     {setup?.webhookStatus === 'registration_pending'
-                      ? 'Restart Nod to retry the saved setup.'
+                      ? 'Restart inferAgent to retry the saved setup.'
                       : 'Finish the callback in Meta and subscribe to messages.'}
                   </DialogDescription>
                   {setup?.webhookUrl && (
@@ -584,8 +585,8 @@ export function Channels() {
       <header className="page-heading secondary-heading">
         <PageTitle path="/channels" />
         <p className="channel-runtime-note">
-          Nod must be running to receive messages. If Nod runs on this computer, keep the computer
-          awake.
+          inferAgent must be running to receive messages. If inferAgent runs on this computer, keep
+          the computer awake.
         </p>
       </header>
       {(error || loadError) && !editing && <Notice>{error || loadError}</Notice>}
@@ -651,7 +652,7 @@ export function Channels() {
         >
           <DialogTitle>Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?</DialogTitle>
           <DialogDescription>
-            Nod will stop receiving messages here. You can connect again later.
+            inferAgent will stop receiving messages here. You can connect again later.
           </DialogDescription>
           {removeError && <Notice>{removeError}</Notice>}
           <div className="channel-remove-actions">
@@ -799,7 +800,7 @@ export function Channels() {
                 {telegramStatus.paired ? 'Telegram' : 'Connect Telegram'}
               </DialogTitle>
               <DialogDescription>
-                Nod replies only in your private chat with the bot, not in groups.
+                inferAgent replies only in your private chat with the bot, not in groups.
               </DialogDescription>
               <TelegramSetup
                 setup={telegramSetup}
@@ -843,7 +844,7 @@ export function Channels() {
               </DialogTitle>
               <DialogDescription>
                 {selected?.setup?.connectionState === 'connected'
-                  ? 'Keep Nod running to receive messages.'
+                  ? 'Keep inferAgent running to receive messages.'
                   : 'Link an account with a QR code.'}
               </DialogDescription>
               <WhatsAppSetup
@@ -877,7 +878,7 @@ export function Channels() {
               <DialogTitle>{whatsappSteps[step]}</DialogTitle>
               <DialogDescription>
                 {step === 0
-                  ? 'Connect in a few small steps. Nod checks your credentials before saving.'
+                  ? 'Connect in a few small steps. inferAgent checks your credentials before saving.'
                   : 'Credentials stay in this secure form, outside the conversation.'}
               </DialogDescription>
               {error && <Notice>{error}</Notice>}

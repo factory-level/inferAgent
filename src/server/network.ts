@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { isIP } from 'node:net';
 
 export function serverNetwork(environment: Record<string, string | undefined>) {
@@ -31,7 +32,7 @@ export function serverNetwork(environment: Record<string, string | undefined>) {
       'NOD_AUTH_TOKEN must contain at least 43 letters, digits, underscores or hyphens.',
     );
   if (!desktop && (!local.has(host) || !local.has(url.hostname)) && !authToken)
-    throw new Error('Set NOD_AUTH_TOKEN before making Nod available beyond localhost.');
+    throw new Error('Set NOD_AUTH_TOKEN before making inferAgent available beyond localhost.');
   return {
     port,
     host,

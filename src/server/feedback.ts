@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -100,6 +101,13 @@ export async function registerFeedback(
     analytics?: CaptureAnalytics;
   },
 ) {
+  app.addHook('onRequest', async (request, reply) => {
+    if (
+      request.method === 'POST' &&
+      new URL(request.url, 'http://localhost').pathname.startsWith('/api/feedback')
+    )
+      return reply.code(403).send({ error: 'Upstream feedback is disabled in this local fork.' });
+  });
   await options.pool.query(`CREATE TABLE IF NOT EXISTS feedback_submissions (
     owner_id text NOT NULL, id uuid NOT NULL, request_hash text NOT NULL, payload_hash text NOT NULL,
     status text NOT NULL, issue_url text, created_at timestamptz NOT NULL DEFAULT now(),

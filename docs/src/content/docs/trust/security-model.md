@@ -147,3 +147,35 @@ Source checks establish where evidence came from. A model still judges whether t
 - [Security review guide](/trust/security-review/)
 - [Our trust principles](/trust/principles/)
 - [Your data and privacy](/trust/privacy/)
+
+## Local inferlab shared sign-in
+
+The inferAgent development fork can use the existing inferlab sign-in when the local launcher
+sets `INFERLAB_AUTH_ORIGIN` and `INFERLAB_SPACE_ID`. The native server uses PKCE and an opaque
+HttpOnly browser session; central credentials never enter browser JavaScript. Every native API
+request requires current central admission. Legacy owner-key cookies cannot bypass this mode.
+Sign out in inferlab to revoke subsequent native access. Onboarding remains separate from sign-in.
+
+This is a local, single-owner integration. Native provider OAuth callbacks, public webhooks,
+connection bridges and a native sign-out control are not yet integrated. Existing streams and
+background work do not acquire execution-time revocation from request admission. The canonical
+implementation evidence and setup instructions live in the InferOps repository at
+`docs/agent/architecture/inferagent-local.md`.
+
+## inferAgent local fork
+
+The browser fork uses inferAgent naming and locally bundled inferlab assets. Upstream feedback,
+marketing signup, surveys, usage analytics and conversation trace export are disabled in server
+composition; feedback POST routes also refuse submissions. Operational logs remain local.
+Settings exposes Apache 2.0, upstream NOTICE and applicable bundled asset/speech notices, plus a
+local-development notice rather than upstream product terms. Existing database and shared-auth
+identifiers are unchanged. Customer distribution still needs approved terms/privacy handling and
+license verification, including separately licensed speech components. Canonical integration
+[evidence](https://github.com/factory-level/inferops/blob/develop/docs/agent/architecture/inferagent-local.md)
+is maintained in InferOps. The local Gatekeeper adapter pins a server-side inferOS session to
+one owner, workspace and Gadget. Branded inferlab and inferCRM connections are managed there;
+the native Apps catalogue and direct external connector execution are disabled. Discovery and
+execution recheck current central admission. inferOS owns exact delegated approvals and action
+results. A pending result is not success, and a timeout must not trigger an automatic write retry.
+Stopping native work does not cancel an already delegated action; reject it in inferOS.
+Production unattended delegation and multi-user isolation remain separate work.

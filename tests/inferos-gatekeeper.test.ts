@@ -1,0 +1,116 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { RpcStub, RpcTarget } from 'capnweb';
+import { createInferosGatekeeper } from '../src/providers/inferos/gatekeeper.ts';
+
+const config = {
+  origin: 'http://localhost:37987',
+  token: 'synthetic-session-token-'.repeat(3),
+  userId: 'synthetic-owner',
+  workspaceId: 'a'.repeat(64),
+  gadgetId: 0,
+};
+function fixture() {
+  const state = { userId: config.userId, calls: 0, opened: 0, denied: false };
+  class Bridge extends RpcTarget {
+    async listTools(connection: string) {
+      assert.ok(['inferlab', 'infercrm'].includes(connection));
+      return [{ name: 'read_record', inputSchema: { type: 'object' } }];
+    }
+    async callTool(connection: string, name: string, input: Record<string, unknown>) {
+      state.calls++;
+      assert.equal(connection, 'infercrm');
+      assert.equal(name, 'create_record');
+      assert.deepEqual(input, { name: 'Synthetic' });
+      if (state.denied) throw new Error('Source access refused');
+      return { status: 'pending', actionId: 7 };
+    }
+    async getActionResult(connection: string, id: number) {
+      assert.equal(connection, 'infercrm');
+      assert.equal(id, 7);
+      return { status: 'failed', message: 'Outcome unknown; do not retry.' };
+    }
+  }
+  class Gadget extends RpcTarget {
+    async connectToGadget() {
+      return new RpcStub(new Bridge());
+    }
+  }
+  class Workspace extends RpcTarget {
+    async getGadget(id: number) {
+      assert.equal(id, config.gadgetId);
+      return new RpcStub(new Gadget());
+    }
+  }
+  class User extends RpcTarget {
+    async whoami() {
+      return { id: state.userId };
+    }
+    async openWorkspace(id: string) {
+      assert.equal(id, config.workspaceId);
+      state.opened++;
+      return new RpcStub(new Workspace());
+    }
+  }
+  class Api extends RpcTarget {
+    async authenticate(token: string) {
+      assert.equal(token, config.token);
+      return new RpcStub(new User());
+    }
+  }
+  const tools = createInferosGatekeeper(JSON.stringify(config), (endpoint) => {
+    assert.equal(endpoint, 'ws://localhost:37987/api');
+    return new RpcStub(new Api());
+  })!;
+  return { state, tools };
+}
+
+test('Gatekeeper bridge pins the owner, workspace and Gadget without exposing credentials', async () => {
+  const { tools, state } = fixture();
+  const servers = await tools.servers();
+  assert.equal(servers.length, 2);
+  assert.equal(JSON.stringify(servers).includes(config.token), false);
+  state.userId = 'another-user';
+  const before = state.opened;
+  await assert.rejects(tools.servers(), /different user/);
+  assert.equal(state.opened, before);
+});
+
+test('Gatekeeper bridge preserves pending and uncertain outcomes and never retries writes', async () => {
+  const { tools, state } = fixture();
+  const signal = new AbortController().signal;
+  const pending = await tools.call(
+    'inferos:infercrm',
+    'create_record',
+    { name: 'Synthetic' },
+    signal,
+  );
+  assert.deepEqual((pending as { result: unknown }).result, { status: 'pending', actionId: 7 });
+  const result = await tools.call(
+    'inferos:infercrm',
+    '__inferos_action_result',
+    { actionId: 7 },
+    signal,
+  );
+  assert.deepEqual((result as { result: unknown }).result, {
+    status: 'failed',
+    message: 'Outcome unknown; do not retry.',
+  });
+  state.denied = true;
+  await assert.rejects(
+    tools.call('inferos:infercrm', 'create_record', { name: 'Synthetic' }, signal),
+    /Source access refused/,
+  );
+  assert.equal(state.calls, 2);
+  await assert.rejects(tools.call('inferos:another', 'create_record', {}, signal));
+  assert.equal(state.calls, 2);
+});
+
+test('stopped work cannot open a Gatekeeper session', async () => {
+  const { tools, state } = fixture();
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(tools.servers(controller.signal));
+  assert.equal(state.opened, 0);
+});

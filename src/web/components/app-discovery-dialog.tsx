@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { Tooltip } from './tooltip';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ExternalLink } from './icons';
@@ -474,7 +475,7 @@ export function AppDiscoveryDialog({
                 ? 'Sign in to connect your account.'
                 : paths.some((path) => path.kind === 'cli' && !path.testArgv)
                   ? 'Save credentials. The command is not checked during setup.'
-                  : 'Nod will check access before connecting.'}
+                  : 'inferAgent will check access before connecting.'}
             </DialogDescription>
           </div>
         </div>

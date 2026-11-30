@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import {
   clampThinkingLevel,
   createAssistantMessageEventStream,
@@ -107,7 +108,7 @@ export function createTurnFallback(options: {
     const candidate = candidates[index]!;
     const { choice } = candidate.access.definition;
     if (!fits(choice, context))
-      throw new Error(`${choice.name} can't take this conversation, so Nod didn't try it.`);
+      throw new Error(`${choice.name} can't take this conversation, so inferAgent didn't try it.`);
     candidate.connection ??= options.connect(candidate.access);
     const connection = await candidate.connection;
     ready.set(index, connection);

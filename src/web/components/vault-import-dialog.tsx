@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useRef, useState } from 'react';
 import type { VaultImportResult } from '../../shared/contracts';
 import { parsePasswordCsv, type ImportedLogin } from '../../shared/password-import';
@@ -136,7 +137,7 @@ export function VaultImportDialog({
                     file.logins.length ? logins(file.logins.length) : 'No logins in this file',
                     file.unreadable ? `${formatNumber(file.unreadable)} can’t be read` : '',
                     file.unusableKeys
-                      ? `${formatNumber(file.unusableKeys)} authenticator ${file.unusableKeys === 1 ? 'key' : 'keys'} Nod can’t use`
+                      ? `${formatNumber(file.unusableKeys)} authenticator ${file.unusableKeys === 1 ? 'key' : 'keys'} inferAgent can’t use`
                       : '',
                   ]
                     .filter(Boolean)

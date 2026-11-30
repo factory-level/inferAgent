@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { Message, Preferences } from '../../shared/contracts';
 import { desktopSettingsAvailable } from './desktop';
 import { captureAnalytics } from './analytics';
@@ -134,17 +135,17 @@ export async function setBrowserNotifications(
   window.localStorage.setItem(key, 'enabled');
   let notification;
   try {
-    notification = new window.Notification('Nod', {
+    notification = new window.Notification('inferAgent', {
       silent: true,
       body: 'Notifications are on.',
-      icon: new URL('/nod-logo.png', window.location.origin).href,
+      icon: new URL('/inferlab-mark.svg', window.location.origin).href,
       tag: key,
     });
   } catch {
     if (previous === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, previous === 'enabled' ? 'disabled' : previous);
     window.dispatchEvent(new Event(changed));
-    throw new Error('This browser cannot show notifications here. Use Nod’s desktop app.');
+    throw new Error('This browser cannot show notifications here. Use inferAgent’s desktop app.');
   }
   notification.onshow = () => {
     if (!isCurrent() || !browserNotificationStatus(ownerId).enabled) notification.close();
@@ -202,10 +203,10 @@ export async function deliverBrowserNotification(
       key,
       JSON.stringify({ createdAt: message.createdAt, ids: [...ids, message.id] }),
     );
-    const notification = new window.Notification('Nod', {
+    const notification = new window.Notification('inferAgent', {
       silent: true,
-      body: 'Nod has a new reply for you.',
-      icon: new URL('/nod-logo.png', window.location.origin).href,
+      body: 'inferAgent has a new reply for you.',
+      icon: new URL('/inferlab-mark.svg', window.location.origin).href,
       tag: key,
     });
     notification.onshow = () => {

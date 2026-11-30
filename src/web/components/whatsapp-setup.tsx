@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contracts';
@@ -147,12 +148,12 @@ export function WhatsAppSetup({
           }}
         >
           <p>
-            Scan the code with the phone whose WhatsApp Nod will use. Then write to Nod in{' '}
-            <strong>Message yourself</strong>.
+            Scan the code with the phone whose WhatsApp inferAgent will use. Then write to
+            inferAgent in <strong>Message yourself</strong>.
           </p>
           <p>
             WhatsApp doesn’t officially support this connection, so there’s a small risk of account
-            restrictions. Nod only messages you. A separate number keeps your own chats safe.
+            restrictions. inferAgent only messages you. A separate number keeps your own chats safe.
           </p>
           <label className="channel-policy">
             <Checkbox
@@ -210,7 +211,7 @@ export function WhatsAppSetup({
                   ) : (
                     'Open WhatsApp'
                   )}
-                  , select <strong>Message yourself</strong>, and send Nod a message.
+                  , select <strong>Message yourself</strong>, and send inferAgent a message.
                 </p>
                 {phoneUrl && waitingPhone ? (
                   <div className="whatsapp-setup-phone">
@@ -258,7 +259,7 @@ export function WhatsAppSetup({
                       size={196}
                       marginSize={4}
                       level="M"
-                      title="Link WhatsApp to Nod"
+                      title="Link WhatsApp to inferAgent"
                     />
                   </div>
                 ) : (
@@ -269,7 +270,8 @@ export function WhatsAppSetup({
               <p>
                 {state === 'connecting'
                   ? 'Connecting to WhatsApp…'
-                  : (link?.error ?? 'WhatsApp is disconnected. Nod is trying to connect again.')}
+                  : (link?.error ??
+                    'WhatsApp is disconnected. inferAgent is trying to connect again.')}
               </p>
             ) : (
               <Notice>

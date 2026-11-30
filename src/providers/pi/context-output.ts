@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createHash } from 'node:crypto';
 import { estimateTokens } from '@earendil-works/pi-coding-agent';
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
@@ -51,7 +52,7 @@ export function createContextOutput(workspace: WorkspaceSession, ownerHeader?: s
         preview,
         ...ending,
         message:
-          'Nod’s workspace is unavailable right now, so only this preview of the full content is kept.',
+          'inferAgent’s workspace is unavailable right now, so only this preview of the full content is kept.',
       });
     let file = files.get(key);
     if (!file) {

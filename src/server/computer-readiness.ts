@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 type Waiter = { resolve(): void; reject(error: Error): void };
 
 export type ComputerUpdate = { ready: true } | { error: { code?: string; message: string } };
@@ -6,7 +7,7 @@ export function createComputerReadiness() {
   let state: ComputerUpdate | undefined;
   const waiters = new Set<Waiter>();
   const failure = (error: { code?: string; message: string }) =>
-    Object.assign(new Error(`Nod’s private computer is unavailable. ${error.message}`), {
+    Object.assign(new Error(`inferAgent’s private computer is unavailable. ${error.message}`), {
       code: error.code,
     });
   return {

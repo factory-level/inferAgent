@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -676,7 +677,7 @@ export async function createChannelSettings(
           activation_pending:
             'The setup was saved, but message delivery could not be confirmed. Retry the connection to continue.',
           server_managed:
-            'This channel is managed by the server environment. Update it there and restart Nod.',
+            'This channel is managed by the server environment. Update it there and restart inferAgent.',
           pairing_unavailable:
             'This channel setup step is no longer available. Refresh Channels and try again.',
         };

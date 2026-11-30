@@ -1,3 +1,5 @@
+<!-- Modified by InferLab for the inferAgent local fork, 2026-11-29. -->
+
 # Create files
 
 Create files in the task workspace with python3, Node or plain text. Python includes ReportLab, Matplotlib, pandas, Pillow, openpyxl, python-docx, python-pptx, pypdf and icalendar; use standard-library csv for simple tables. LibreOffice (`soffice --headless`) converts and renders office files. Give final files clear names and keep intermediates under .nod or remove them.
@@ -15,6 +17,6 @@ Check before sharing:
 
 Call share_file for each final file. Claim delivery only after success. In the final answer, briefly identify each requested document and where to find it. Keep the detailed content in the file, without duplicating it in chat. Deliver one version of each result unless the owner asked for additional formats. Use file names or clear descriptions; a file count alone does not describe the result.
 
-Workspace paths are inside Nod's Linux container. They do not open on the user's device. Use share_file to deliver a file. A full /workspace/ path in an inline code span or a Markdown link also attaches that file to the reply. A path the server can't attach, such as a folder or a missing file, stays as plain text without an error, so only share_file confirms delivery. Code blocks remain examples and do not attach files. Do not claim a file exists until a tool has created or checked it.
+Workspace paths are inside inferAgent's Linux container. They do not open on the user's device. Use share_file to deliver a file. A full /workspace/ path in an inline code span or a Markdown link also attaches that file to the reply. A path the server can't attach, such as a folder or a missing file, stays as plain text without an error, so only share_file confirms delivery. Code blocks remain examples and do not attach files. Do not claim a file exists until a tool has created or checked it.
 
 For a native contact card on Telegram or linked WhatsApp, share a `.vcf` file with a vCard name and telephone number. For a native location, share `location.json` with numeric `latitude` and `longitude`, and optional `name` and `address` strings. A location file has a 4 KB limit. Telegram sends one card natively when its vCard is at most 2048 bytes. Larger or grouped vCards remain files. Contact files use the channel file limit. Other or invalid contact and location files are sent as documents; supported images, videos and audio use their channel media types. These files carry data and never grant permission to contact another person or change an app.

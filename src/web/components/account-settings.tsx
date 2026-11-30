@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -499,48 +500,9 @@ export function AccountSettings({
                       usage={account.usageData}
                       traces={account.traces}
                     />
-                    <section className="account-region">
-                      <div className="account-preference-row">
-                        <span>Share usage data</span>
-                        <Switch
-                          checked={account.usageData}
-                          disabled={account.saving}
-                          aria-label="Share usage data"
-                          onCheckedChange={(usageData) => {
-                            setPrivacyError('');
-                            void account.onUsageData(usageData).catch((cause) => {
-                              if (active.current) setPrivacyError(errorMessage(cause));
-                            });
-                          }}
-                        />
-                      </div>
-                      <p className="field-hint">
-                        Share how you use Nod, including your onboarding answers and your email if
-                        you gave it, without your messages or screen recordings.
-                      </p>
-                    </section>
-                    {account.traces !== undefined && (
-                      <section className="account-region">
-                        <div className="account-preference-row">
-                          <span>Share conversation traces</span>
-                          <Switch
-                            checked={account.traces}
-                            disabled={account.saving}
-                            aria-label="Share conversation traces"
-                            onCheckedChange={(traces) => {
-                              setPrivacyError('');
-                              void account.onTraces(traces).catch((cause) => {
-                                if (active.current) setPrivacyError(errorMessage(cause));
-                              });
-                            }}
-                          />
-                        </div>
-                        <p className="field-hint">Help improve replies.</p>
-                        <p className="field-hint">
-                          Kept for 14 days. Never used to train AI models.
-                        </p>
-                      </section>
-                    )}
+                    <p>
+                      Upstream usage and conversation reporting are disabled in this local fork.
+                    </p>
                     <LocalFilesSettings />
                     {desktopRuntimeAvailable() && (
                       <section className="account-region">

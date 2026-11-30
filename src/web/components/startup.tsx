@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useState } from 'react';
 import { ArrowUp, Mic, Paperclip } from './icons';
 import { BrandMark } from './brand';
@@ -78,11 +79,11 @@ export function ChatSkeleton({
           ) : slow ? (
             <span key="slow">Getting things ready…</span>
           ) : (
-            <span className="sr-only">Opening Nod…</span>
+            <span className="sr-only">Opening inferAgent…</span>
           )}
         </p>
         <div className="composer ghost-composer" aria-hidden="true">
-          <p>Message Nod…</p>
+          <p>Message inferAgent…</p>
           <div className="composer-tools">
             <div className="composer-left" />
             <div className="composer-right">

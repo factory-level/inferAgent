@@ -1,0 +1,122 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
+import { newWebSocketRpcSession, type RpcTarget, type RpcStub } from 'capnweb';
+import { z } from 'zod';
+import type { GatekeeperTools } from '../../ports/gatekeeper.ts';
+import type { DiscoveredTool } from '../../ports/discovered.ts';
+
+const configSchema = z.object({
+  origin: z.url().refine((value) => {
+    const url = new URL(value);
+    return (
+      url.origin === value &&
+      (url.protocol === 'https:' ||
+        (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))
+    );
+  }),
+  token: z.string().min(32),
+  userId: z.string().min(1),
+  workspaceId: z.string().regex(/^[0-9a-f]{64}$/),
+  gadgetId: z.number().int().nonnegative(),
+});
+
+interface Bridge extends RpcTarget {
+  listTools(connection: string): Promise<DiscoveredTool[]>;
+  callTool(connection: string, name: string, input: Record<string, unknown>): Promise<unknown>;
+  getActionResult(connection: string, id: number): Promise<unknown>;
+}
+interface Gadget extends RpcTarget {
+  connectToGadget(): Promise<RpcStub<Bridge>>;
+}
+interface Workspace extends RpcTarget {
+  getGadget(id: number): Promise<RpcStub<Gadget>>;
+}
+interface User extends RpcTarget {
+  whoami(): Promise<{ id: string }>;
+  openWorkspace(id: string): Promise<RpcStub<Workspace>>;
+}
+interface Api extends RpcTarget {
+  authenticate(token: string): Promise<RpcStub<User>>;
+}
+const resultTool = '__inferos_action_result';
+
+export function createInferosGatekeeper(
+  raw: string | undefined,
+  open: (endpoint: string) => RpcStub<Api> = (endpoint) => newWebSocketRpcSession<Api>(endpoint),
+): GatekeeperTools | undefined {
+  if (!raw) return undefined;
+  const config = configSchema.parse(JSON.parse(raw));
+  async function use<T>(operation: (bridge: RpcStub<Bridge>) => Promise<T>, signal?: AbortSignal) {
+    const abort = AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+    abort.throwIfAborted();
+    const endpoint = new URL('/api', config.origin);
+    endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
+    using api = open(endpoint.href);
+    const cancel = () => api[Symbol.dispose]();
+    abort.addEventListener('abort', cancel, { once: true });
+    try {
+      using user = await api.authenticate(config.token);
+      if ((await user.whoami()).id !== config.userId)
+        throw new Error('inferOS connection belongs to a different user.');
+      using workspace = await user.openWorkspace(config.workspaceId);
+      using gadget = await workspace.getGadget(config.gadgetId);
+      using bridge = await gadget.connectToGadget();
+      const result = await operation(bridge);
+      abort.throwIfAborted();
+      return result;
+    } finally {
+      abort.removeEventListener('abort', cancel);
+    }
+  }
+  return {
+    managementUrl: config.origin,
+    async servers(signal) {
+      return Promise.all(
+        ['inferlab', 'infercrm'].map(async (connection) => {
+          const tools = await use((bridge) => bridge.listTools(connection), signal);
+          if (tools.some((tool) => tool.name === resultTool))
+            throw new Error('inferOS tool name conflicts with action status.');
+          return {
+            connectionId: `inferos:${connection}`,
+            pathId: connection,
+            service: connection,
+            name: connection === 'infercrm' ? 'inferCRM' : 'inferlab',
+            accountName: 'Managed through inferOS Gatekeeper',
+            instructions:
+              'Writes return pending until approved in inferOS. Pending is not success. Never retry an uncertain write or use browser access to bypass a refusal. Check an existing action with __inferos_action_result.',
+            tools: [
+              ...tools,
+              {
+                name: resultTool,
+                description:
+                  'Read the outcome of an existing inferOS action. This does not approve or repeat it.',
+                inputSchema: {
+                  type: 'object',
+                  properties: { actionId: { type: 'integer', minimum: 1 } },
+                  required: ['actionId'],
+                  additionalProperties: false,
+                },
+              },
+            ],
+          };
+        }),
+      );
+    },
+    async call(connectionId, name, input, signal) {
+      const connection = z
+        .enum(['inferlab', 'infercrm'])
+        .parse(connectionId.replace(/^inferos:/, ''));
+      const result =
+        name === resultTool
+          ? await use(
+              (bridge) =>
+                bridge.getActionResult(
+                  connection,
+                  z.number().int().positive().parse(input.actionId),
+                ),
+              signal,
+            )
+          : await use((bridge) => bridge.callTool(connection, name, input), signal);
+      return { result, approvalsUrl: `${config.origin}/workspace/${config.workspaceId}` };
+    },
+  };
+}

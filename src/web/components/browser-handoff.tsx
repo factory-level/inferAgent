@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, LockKeyhole, Maximize2, Minimize2, RotateCw } from './icons';
@@ -508,7 +509,7 @@ export function BrowserHandoff({
       <div className="browser-handoff-feedback">
         <p role="status">
           {returned
-            ? 'Control returned to Nod. It will check the page and continue.'
+            ? 'Control returned to inferAgent. It will check the page and continue.'
             : 'This browser handoff has ended. Continue in chat.'}
         </p>
         {returned &&
@@ -551,7 +552,7 @@ export function BrowserHandoff({
       className={`browser-handoff${expanded ? ' browser-handoff-expanded' : ''}`}
       role={expanded ? 'dialog' : undefined}
       aria-modal={expanded || undefined}
-      aria-label={expanded ? "Nod's browser" : undefined}
+      aria-label={expanded ? "inferAgent's browser" : undefined}
       style={
         expanded && naturalSize.width
           ? { width: `min(${naturalSize.width + 2}px, calc(100vw - 48px))` }
@@ -575,7 +576,7 @@ export function BrowserHandoff({
         tabIndex={0}
         role="application"
         aria-disabled={!live || busy}
-        aria-label="Nod's browser. Click and type to use it."
+        aria-label="inferAgent's browser. Click and type to use it."
         onKeyDown={key}
         onPaste={paste}
       >
@@ -583,7 +584,7 @@ export function BrowserHandoff({
           <img
             key={attempt}
             src={frame || undefined}
-            alt="Nod's browser"
+            alt="inferAgent's browser"
             draggable={false}
             hidden={!shown}
             onLoad={(event) => {
@@ -627,7 +628,7 @@ export function BrowserHandoff({
             </Button>
           </div>
         ) : !shown ? (
-          <Loading label="Opening Nod's browser…" />
+          <Loading label="Opening inferAgent's browser…" />
         ) : null}
       </div>
       {error && (
@@ -661,7 +662,7 @@ export function BrowserHandoff({
         <span>
           {paused
             ? 'Reply in chat to continue this task.'
-            : 'Nod is paused while you use this page.'}
+            : 'inferAgent is paused while you use this page.'}
         </span>
         <div className="browser-handoff-actions">
           <Button
@@ -669,7 +670,7 @@ export function BrowserHandoff({
             disabled={busy || paused}
             title={paused ? 'Paused at the spending limit.' : undefined}
           >
-            {returning ? 'Returning…' : 'Return to Nod'}
+            {returning ? 'Returning…' : 'Return to inferAgent'}
           </Button>
         </div>
       </div>
@@ -679,7 +680,7 @@ export function BrowserHandoff({
   return (
     <>
       <div className="browser-handoff browser-handoff-placeholder">
-        <span>Nod's browser is open in a larger view.</span>
+        <span>inferAgent's browser is open in a larger view.</span>
         {sizeToggle}
       </div>
       {createPortal(

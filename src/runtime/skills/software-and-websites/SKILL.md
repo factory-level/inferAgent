@@ -3,9 +3,11 @@ name: software-and-websites
 description: Build or repair software, scripts and websites in the sandbox. Use for prototypes, bug diagnosis, small integrations and source changes. Use data-and-spreadsheets for data-only transformations.
 ---
 
+<!-- Modified by InferLab for the inferAgent local fork, 2026-11-29. -->
+
 # Software and websites
 
-Inspect the project instructions, source layout, existing changes and available commands before editing. Keep the work in Nod's sandbox. The user's device, local service and deployment environment are separate systems; do not assume they are reachable from the sandbox.
+Inspect the project instructions, source layout, existing changes and available commands before editing. Keep the work in inferAgent's sandbox. The user's device, local service and deployment environment are separate systems; do not assume they are reachable from the sandbox.
 
 Define the smallest observable result that meets the request. For a bug, reproduce the actual failure before choosing a fix. Read error output and relevant code. A browser crash, network failure and authorization failure require different evidence.
 

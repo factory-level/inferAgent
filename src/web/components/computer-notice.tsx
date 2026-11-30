@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useState } from 'react';
 import { Button } from './ui';
 import {
@@ -53,7 +54,7 @@ export function ComputerNotice() {
   return (
     <aside className="desktop-update-toast" role="status" aria-label="Private computer">
       <div className="desktop-update-toast-content">
-        <strong>Nod’s browser and workspace aren’t available</strong>
+        <strong>inferAgent’s browser and workspace aren’t available</strong>
         <p role="alert">{message}</p>
         <p>Chat, your apps and schedules keep working.</p>
         {failed && <p role="alert">{failed}</p>}

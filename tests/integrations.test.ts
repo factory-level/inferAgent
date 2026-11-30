@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { getEventListeners, once } from 'node:events';
@@ -16252,5 +16253,90 @@ test(
     assert.equal(response.statusCode, 200, response.body);
     assert.equal(removed, account.connectionId);
     assert.equal((await f.service.activitySources()).length, 0);
+  },
+);
+
+test(
+  'Gatekeeper-only mode refuses retained direct approvals and background reads without deleting accounts',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const schema = `test_gatekeeper_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    const app = Fastify();
+    let dispatched = 0;
+    const provider = fakeProvider({
+      id: 'retained-session',
+      authorize: async () => {
+        throw new Error('Unexpected authorization');
+      },
+      search: async () => {
+        dispatched++;
+        return { tools: {}, suggestions: [] };
+      },
+      execute: async () => {
+        dispatched++;
+        return {};
+      },
+    });
+    try {
+      const integrations = await createIntegrations(pool, {
+        ownerId: 'fixture-owner',
+        provider,
+        externalApps: false,
+        baseUrl: 'http://localhost:4310',
+        wake: async () => {
+          dispatched++;
+        },
+      });
+      integrations.registerRoutes(app);
+      await app.ready();
+      const id = randomUUID();
+      await pool.query(
+        `INSERT INTO app_connections(id,owner_id,slug,account_id,provider_id)
+        VALUES($1,'fixture-owner','gmail','retained-account','fixture')`,
+        [id],
+      );
+      for (const action of [
+        'CONNECTED_MCP_CALL',
+        'CONNECTED_HTTP',
+        'CONNECTED_CLI',
+        'GMAIL_SEND_EMAIL',
+        'SEARCH_TOOLS',
+      ]) {
+        const args = { connectionId: id, query: 'synthetic' };
+        await assert.rejects(integrations.prepare('fixture-owner', action, args), /Gatekeepers/);
+        await assert.rejects(
+          integrations.executeApproved('fixture-owner', action, args),
+          /Gatekeepers/,
+        );
+        await assert.rejects(
+          integrations.execute(
+            'fixture-owner',
+            action,
+            args,
+            undefined,
+            undefined,
+            undefined,
+            'background',
+          ),
+          /Gatekeepers/,
+        );
+      }
+      assert.deepEqual(await integrations.list('fixture-owner', { refresh: false }), []);
+      assert.equal((await pool.query('SELECT count(*) FROM app_connections')).rows[0].count, '1');
+      for (const url of ['/api/apps', '/api/apps/catalog', '/api/apps/callback?state=retained'])
+        assert.equal((await app.inject({ method: 'GET', url })).statusCode, 403);
+      assert.equal(dispatched, 0);
+    } finally {
+      await app.close();
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
   },
 );

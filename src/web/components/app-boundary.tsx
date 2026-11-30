@@ -1,9 +1,9 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { Component, createRef, type ReactNode } from 'react';
 import { useSession } from '../hooks/use-session';
 import { desktopRendererReady } from '../lib/desktop';
 import { captureAnalytics } from '../lib/analytics';
 import { recordFeedbackError } from '../lib/feedback-errors';
-import { FeedbackDialog } from './feedback';
 
 class AppBoundary extends Component<
   { children: ReactNode; ownerId: string | null },
@@ -29,25 +29,8 @@ class AppBoundary extends Component<
             className="button button-primary button-default"
             onClick={() => window.location.reload()}
           >
-            Reload Nod
+            Reload inferAgent
           </button>
-          {this.props.ownerId && (
-            <>
-              <button
-                ref={this.feedbackTrigger}
-                className="button button-outline button-default"
-                onClick={() => this.setState({ feedbackOpen: true })}
-              >
-                Report bug
-              </button>
-              <FeedbackDialog
-                ownerId={this.props.ownerId}
-                open={this.state.feedbackOpen}
-                onOpenChange={(feedbackOpen) => this.setState({ feedbackOpen })}
-                returnFocus={() => this.feedbackTrigger.current}
-              />
-            </>
-          )}
         </main>
       );
     return this.props.children;

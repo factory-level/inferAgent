@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { execFile } from 'node:child_process';
@@ -1204,5 +1205,62 @@ test('analytics reject the old provider field instead of accepting two contracts
         false,
       );
     }
+  }
+});
+
+test('local fork refuses upstream feedback even when explicitly enabled', async () => {
+  const { createFeedbackDelivery } = await import('../src/server/feedback-delivery.ts');
+  const delivery = createFeedbackDelivery({
+    NOD_FEEDBACK_ENABLED: 'true',
+    NOD_FEEDBACK_URL: 'https://example.invalid/intake',
+  });
+  assert.equal(delivery.configured, false);
+  await assert.rejects(delivery.status('synthetic-submission', 'synthetic-hash'), {
+    statusCode: 403,
+  });
+  await assert.rejects(delivery.submit({} as never), { statusCode: 403 });
+});
+
+test('local onboarding never sends profile or marketing data', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { createOnboardingProfile } = await import('../src/server/onboarding-profile.ts');
+  const app = Fastify();
+  let sends = 0;
+  const profile = createOnboardingProfile({
+    memory: { enabled: async () => false, edit: async () => {}, restate: async () => {} } as never,
+    profileAnalytics: {
+      enabled: () => true,
+      version: () => 1,
+      submit: async () => {
+        sends++;
+        return true;
+      },
+    },
+    updatesEmail: {
+      enabled: () => true,
+      submit: async () => {
+        sends++;
+        return true;
+      },
+    },
+  });
+  profile.registerRoutes(app);
+  try {
+    const saved = await app.inject({
+      method: 'POST',
+      url: '/api/onboarding/profile',
+      payload: { roles: [], jobs: [] },
+    });
+    assert.equal(saved.statusCode, 200);
+    assert.equal(saved.json().shared, false);
+    const signup = await app.inject({
+      method: 'POST',
+      url: '/api/onboarding/updates-email',
+      payload: { email: 'synthetic@example.invalid' },
+    });
+    assert.equal(signup.statusCode, 403);
+    assert.equal(sends, 0);
+  } finally {
+    await app.close();
   }
 });

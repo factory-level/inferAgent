@@ -1,3 +1,5 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
+import { inferlabAuth } from './config.ts';
 import { presentationSchema, presentationText } from '../shared/presentation.ts';
 import {
   answerChoicesSchema,
@@ -351,6 +353,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       : {
           key: authToken ?? (await accessKey(dataRoot)),
           origin: accessOrigin,
+          inferlab: inferlabAuth,
           bearer: authToken !== undefined,
         },
   );
@@ -949,7 +952,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     );
     return latest.rows[0]?.handoff_browser_id as string | undefined;
   }
-  const handoffClosed = 'The browser opens here when Nod hands it to you.';
+  const handoffClosed = 'The browser opens here when inferAgent hands it to you.';
   const savableLogins = new Map<string, { origin: string; username: string; password: string }>();
   async function typedHandoffLogin(turnId: string) {
     const typedLogin = dependencies.computer?.typedLogin;
@@ -1043,7 +1046,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         return reply.code(409).send({
           error: timedOut
             ? 'The browser view did not start. Try opening it again.'
-            : "Nod's browser is not showing a page.",
+            : "inferAgent's browser is not showing a page.",
         });
       if ((await handoffBrowser(turnId)) !== browserId)
         return reply.code(423).send({ error: handoffClosed });

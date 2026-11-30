@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from './components/icons';
 import { Chat } from './pages/chat';
@@ -21,8 +22,6 @@ import { DesktopToolbar } from './components/desktop-toolbar';
 import { ComputerNotice } from './components/computer-notice';
 import { DesktopUpdateToast } from './components/desktop-update-toast';
 import { SidebarToggle } from './components/sidebar-toggle';
-import { FeedbackDialog } from './components/feedback';
-import { createFeedbackCapture } from './lib/feedback-capture';
 import { navigate, replaceNavigation, sidebarItems, subscribeNavigation } from './lib/navigation';
 import { appPagePath, preparedWorkId } from '../shared/app-links';
 import { BrowserWindow } from './pages/browser';
@@ -31,7 +30,6 @@ import type { AccountPreferences, AccountUpdate, SessionResponse } from '../shar
 import type { useSession } from './hooks/use-session';
 import { Privacy } from './pages/privacy';
 import { Onboarding } from './pages/onboarding';
-import { SurveyCard } from './components/survey-card';
 import { AccountSettings, isSettingsPage, settingsSections } from './components/account-settings';
 import { capturePageview } from './lib/analytics';
 import type { AccountControls, AccountTab } from './components/account-menu';
@@ -103,7 +101,7 @@ function Workspace({
   path: string;
   session: SessionResponse;
   account: AccountControls;
-  onFeedback(): void;
+  onFeedback?(): void;
   onDismissFeedbackDiscovery?(): void;
   initialFocusMessageId?: string;
   onFocusMessageHandled(): void;
@@ -288,6 +286,7 @@ function Workspace({
             {preparedWorkId(path) && <PreparedWork key={path} id={preparedWorkId(path)!} />}
             {settings}
             {!settingsPage(path) &&
+              path !== '/apps' &&
               !preparedWorkId(path) &&
               !sidebarItems.some((item) => item.path === path) && (
                 <div className="empty-state">
@@ -347,44 +346,6 @@ function AuthenticatedApp({
   feedbackRequest: number;
   onFeedbackHandled(): void;
 }) {
-  const feedbackDiscoveryKey = `nod.feedback.discovery.${session.user!.id}` as const;
-  const [feedbackDiscovery, setFeedbackDiscovery] = useState(
-    () => readUiPreference(feedbackDiscoveryKey) === 'pending',
-  );
-  const dismissFeedbackDiscovery = () => {
-    writeUiPreference(feedbackDiscoveryKey, 'dismissed');
-    setFeedbackDiscovery(false);
-  };
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [feedbackScreenshot, setFeedbackScreenshot] = useState<File | null>(null);
-  const draftCapture = useMemo(() => createFeedbackCapture(session.user!.id), [session.user!.id]);
-  const feedbackCapture = useRef<Promise<File | null> | null>(null);
-  const feedbackTrigger = useRef<HTMLElement | null>(null);
-  const openFeedback = async () => {
-    if (feedbackOpen || feedbackCapture.current) return;
-    dismissFeedbackDiscovery();
-    feedbackTrigger.current =
-      document.activeElement !== document.body ? (document.activeElement as HTMLElement) : null;
-    const capture = draftCapture.capture();
-    feedbackCapture.current = capture;
-    const screenshot = await capture;
-    if (feedbackCapture.current !== capture) return;
-    feedbackCapture.current = null;
-    setFeedbackScreenshot(screenshot);
-    setFeedbackOpen(true);
-  };
-  useLayoutEffect(() => {
-    setFeedbackOpen(false);
-    setFeedbackScreenshot(null);
-    return () => {
-      feedbackCapture.current = null;
-    };
-  }, [session.user!.id]);
-  useEffect(() => {
-    if (!feedbackRequest) return;
-    openFeedback();
-    onFeedbackHandled();
-  }, [feedbackRequest, onFeedbackHandled]);
   const settingsOpen = settingsPage(path);
   const settingsReturn = useRef<{ path: string; trigger: HTMLElement | null }>({
     path: settingsOpen || path === '/memory' ? '/' : path,
@@ -561,7 +522,7 @@ function AuthenticatedApp({
       ) : onboarding ? (
         <Onboarding
           user={session.user!}
-          onFeedback={openFeedback}
+          onFeedback={undefined}
           usageShared={Boolean(session.analytics?.enabled)}
           updatesEmail={session.capabilities.updatesEmail}
           traces={account.traces}
@@ -578,7 +539,6 @@ function AuthenticatedApp({
         />
       ) : (
         <>
-          <SurveyCard />
           <Workspace
             path={path}
             session={session}
@@ -637,28 +597,10 @@ function AuthenticatedApp({
                 }
               />
             }
-            onFeedback={openFeedback}
-            onDismissFeedbackDiscovery={
-              feedbackDiscovery && !feedbackOpen && !settingsOpen
-                ? dismissFeedbackDiscovery
-                : undefined
-            }
+            onFeedback={undefined}
           />
         </>
       )}
-      <FeedbackDialog
-        key={session.user!.id}
-        ownerId={session.user!.id}
-        screenshot={feedbackScreenshot}
-        onDraftCleared={draftCapture.reset}
-        open={feedbackOpen}
-        onOpenChange={setFeedbackOpen}
-        returnFocus={() =>
-          feedbackTrigger.current?.isConnected
-            ? feedbackTrigger.current
-            : document.getElementById('feedback-launcher')
-        }
-      />
     </>
   );
 }
@@ -690,6 +632,7 @@ function AccountApp({
           ? '/'
           : (secure && (path !== '/browser' || session.capabilities.developer)) ||
               settingsPage(path) ||
+              path === '/apps' ||
               sidebarItems.some((item) => item.path === path) ||
               preparedWorkId(path)
             ? path
@@ -715,14 +658,14 @@ function AccountApp({
     else
       return (
         <main className="empty-state">
-          <p>Open Nod in the desktop app.</p>
+          <p>Open inferAgent in the desktop app.</p>
         </main>
       );
-  if (sessionState.loading) return <SetupProgress title="Opening Nod…" />;
+  if (sessionState.loading) return <SetupProgress title="Opening inferAgent…" />;
   if (!session?.user || !session.settings)
     return (
       <main className="initial-loading">
-        <Notice>{sessionState.error || 'Nod could not be opened.'}</Notice>
+        <Notice>{sessionState.error || 'inferAgent could not be opened.'}</Notice>
         <Button variant="outline" onClick={() => void sessionState.refresh()}>
           Try again
         </Button>
@@ -774,7 +717,10 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
     <>
       {desktopSettingsAvailable() && <div className="desktop-titlebar" aria-hidden="true" />}
       {updating ? (
-        <SetupProgress title="Updating Nod…" description="Nod reopens when it’s done." />
+        <SetupProgress
+          title="Updating inferAgent…"
+          description="inferAgent reopens when it’s done."
+        />
       ) : /^\/privacy\/?$/.test(path) ? (
         <Privacy />
       ) : (

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useState } from 'react';
 import { ArrowUp } from './icons';
 import { Button } from './ui';
@@ -36,15 +37,15 @@ export function DesktopUpdateToast() {
   if (!status || (!failure && (!version || version === status.dismissedVersion))) return null;
   const title = failure
     ? {
-        checking: 'Nod could not check for updates',
-        preparing: 'Nod could not prepare the update',
-        downloading: 'Nod could not download the update',
-        restart: 'Nod could not restart to update',
+        checking: 'inferAgent could not check for updates',
+        preparing: 'inferAgent could not prepare the update',
+        downloading: 'inferAgent could not download the update',
+        restart: 'inferAgent could not restart to update',
       }[failure.phase]
-    : `Nod ${version} is ready`;
+    : `inferAgent ${version} is ready`;
 
   return (
-    <aside className="desktop-update-toast" role="status" aria-label="Nod update">
+    <aside className="desktop-update-toast" role="status" aria-label="inferAgent update">
       <span className="desktop-update-toast-icon" aria-hidden="true">
         <ArrowUp size={14} />
       </span>
@@ -53,11 +54,11 @@ export function DesktopUpdateToast() {
         {failure ? (
           <>
             <p role="alert">{failure.message}</p>
-            <p>You can keep using Nod.</p>
+            <p>You can keep using inferAgent.</p>
           </>
         ) : (
           <p>
-            Nod will update when you quit. You can also restart now.{' '}
+            inferAgent will update when you quit. You can also restart now.{' '}
             <a
               href={`https://github.com/n8n-io/nod/releases/tag/nod-v${encodeURIComponent(version)}`}
               target="_blank"
@@ -102,7 +103,7 @@ export function DesktopUpdateToast() {
                   );
                 }}
               >
-                Download Nod
+                Download inferAgent
               </a>
             </Button>
           )}

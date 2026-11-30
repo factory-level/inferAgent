@@ -1,3 +1,41 @@
+<!-- Modified by InferLab for the inferAgent local fork, 2026-11-29. -->
+
+# inferAgent — local development fork
+
+Browser-based fork of [Nod by n8n](https://github.com/n8n-io/nod), maintained at
+[factory-level/inferAgent](https://github.com/factory-level/inferAgent).
+The web experience uses the committed inferlab mark and suite accents. Native task/chat behavior,
+shared inferlab sign-in, existing conversations and database, and saved Haiku configuration are preserved.
+Technical `NOD_*` configuration and package/storage/API identifiers remain compatible.
+
+Upstream feedback delivery, marketing signup, surveys, usage telemetry and conversation trace
+export are disabled. Local operational logging remains. Settings contains open-source attribution,
+Apache 2.0, upstream NOTICE and bundled component notices; no InferLab terms or privacy policy is implied.
+This is local-only: customer release requires approved terms/privacy handling and verification of
+licenses for distributed components, including separately licensed speech components.
+Desktop packaging and distributions are outside this rebrand.
+
+Canonical integration instructions and evidence live in
+[InferOps](https://github.com/factory-level/inferops/blob/develop/docs/agent/architecture/inferagent-local.md).
+The local candidate now includes a bounded inferOS Gatekeeper adapter. The Apps catalogue is
+replaced by central connection management, with branded inferlab and inferCRM resources.
+Configure the server-only `INFEROS_GATEKEEPER` JSON with the inferOS `origin`, authenticated
+`token`, expected `userId`, `workspaceId` and bridge `gadgetId`. The integration launcher reads
+this from its private `.dev/inferagent/gatekeeper.json` (mode 0600). Never commit this file.
+
+The native Gadget source is `src/providers/inferos/gadget-source.ts`: bind `INFERLAB` and
+`INFERCRM` to explicitly selected native Gatekeepers. The adapter exposes discovery, calls and
+existing-action results; approval remains in inferOS. Writes return pending until approved.
+A timeout is not proof a write failed and must not trigger an automatic retry. Native Stop ends
+waiting; it does not cancel an action already delegated to inferOS. Reject that action there.
+Calls require a live, centrally admitted native owner session. This local single-owner bridge
+is not a production multi-user or unattended delegation contract.
+
+## Upstream documentation
+
+The following upstream README is retained as historical setup/reference material. Its branding,
+service offerings and distribution claims do not describe this local fork.
+
 <p align="center">
   <a href="https://nod.n8n.io#gh-dark-mode-only"><img src="docs/src/assets/readme/hero-dark.webp" alt="n8n presents Nod: open source personal agent with its own computer" width="100%" /></a>
   <a href="https://nod.n8n.io#gh-light-mode-only"><img src="docs/src/assets/readme/hero.webp" alt="n8n presents Nod: open source personal agent with its own computer" width="100%" /></a>

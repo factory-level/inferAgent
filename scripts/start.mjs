@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -71,7 +72,7 @@ try {
     );
     return environment;
   });
-  console.log('\nNod is starting. Open the link it prints when it is ready.\n');
+  console.log('\ninferAgent is starting. Open the link it prints when it is ready.\n');
   const child = launch(
     'pnpm',
     ['exec', 'tsx', ...(production ? [] : ['watch']), 'src/server/index.ts'],

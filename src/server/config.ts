@@ -39,3 +39,22 @@ export function configuration(overrides: Partial<Configuration> = {}): Configura
     ...overrides,
   };
 }
+
+export const inferlabAuth = process.env.INFERLAB_AUTH_ORIGIN
+  ? {
+      origin: z
+        .string()
+        .url()
+        .refine((value) => {
+          const url = new URL(value);
+          return (
+            url.origin === value &&
+            url.protocol === 'http:' &&
+            ['localhost', '127.0.0.1'].includes(url.hostname) &&
+            developmentMode
+          );
+        })
+        .parse(process.env.INFERLAB_AUTH_ORIGIN),
+      spaceId: z.uuid().parse(process.env.INFERLAB_SPACE_ID),
+    }
+  : undefined;

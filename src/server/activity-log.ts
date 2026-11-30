@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type { TrustEntry, TrustSource, TrustStep } from '../shared/trust.ts';
@@ -9,7 +10,7 @@ import { activityRange, type ActivityRange } from './ledger.ts';
 const sources: Record<TrustSource, string> = {
   chat: 'Chat',
   task: 'Task',
-  started: 'Task Nod started',
+  started: 'Task inferAgent started',
   schedule: 'Schedule',
   event: 'App event',
   check: 'Activity check',

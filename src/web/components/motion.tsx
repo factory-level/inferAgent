@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react';
 import { cn } from '../lib/utils';
 
@@ -86,7 +87,7 @@ export function NodGlyph({
           )}
         </>
       )}
-      <circle cx="16" cy="16" r="10" stroke="currentColor" strokeWidth="4" />
+      <image href="/inferlab-mark.svg" x="3" y="3" width="26" height="26" />
       <g
         className="ob-glyph-orbit"
         data-phase={phase}

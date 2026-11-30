@@ -1,0 +1,28 @@
+/* Modified by InferLab for the inferAgent local fork, 2026-11-29. */
+.managed-connections {
+  display: grid;
+  gap: 20px;
+  list-style: none;
+  padding: 0;
+  margin: 24px 0;
+}
+.managed-connections li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.managed-connections img {
+  flex-shrink: 0;
+}
+
+.connections-page > p {
+  color: var(--muted-foreground);
+  line-height: 1.6;
+}
+.connections-page > a {
+  display: inline-block;
+  margin-top: 16px;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Bug, X } from './icons';
@@ -105,7 +106,7 @@ export function FeedbackLauncher({
           >
             <div className="feedback-discovery-heading">
               <BrandMark small />
-              <h2 id={title}>Help shape Nod</h2>
+              <h2 id={title}>Help shape inferAgent</h2>
             </div>
             <p id={description}>
               Tell us what’s working, what went wrong, or what you’d like to see. We read every

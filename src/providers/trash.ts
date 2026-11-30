@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { Trash } from '../ports/trash.ts';
 import { parentRequests } from './parent-port.ts';
 
@@ -6,7 +7,7 @@ export function desktopTrash(): Trash {
   return {
     ready: async () => Boolean(request),
     put: async (path, signal) => {
-      if (!request) throw new Error('The Trash needs Nod desktop.');
+      if (!request) throw new Error('The Trash needs inferAgent desktop.');
       await request({ path }, signal);
     },
   };

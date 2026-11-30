@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useId, useRef, useState } from 'react';
 import { Copy, Eye, EyeOff } from './icons';
 import type {
@@ -468,7 +469,7 @@ export function VaultDetails({
 
   const host = entry.kind === 'login' ? originLabel(entry.origin) : '';
   const name = details?.label ?? entry.label;
-  const removal = `Nod will remove “${name}”${host ? ` for ${host}` : ''} from your vault. You cannot undo this.`;
+  const removal = `inferAgent will remove “${name}”${host ? ` for ${host}` : ''} from your vault. You cannot undo this.`;
   const copyButton = (label: string, onClick: () => void) => (
     <Button
       type="button"
