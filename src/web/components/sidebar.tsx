@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LayoutGrid, Moon, Settings, Sun } from './icons';
 import { BrandMark } from './brand';
@@ -44,7 +45,11 @@ export function Sidebar({
   const chatLabel = [
     'Chat',
     unreadCount || unreadPending ? unreadLabel : null,
-    presence === 'waiting' ? 'waiting for you' : presence === 'working' ? 'Nod is working' : null,
+    presence === 'waiting'
+      ? 'waiting for you'
+      : presence === 'working'
+        ? 'inferAgent is working'
+        : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -204,7 +209,7 @@ export function Sidebar({
         <a
           href="/"
           className="brand"
-          aria-label="Nod"
+          aria-label="inferAgent"
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -212,7 +217,7 @@ export function Sidebar({
           }}
         >
           <BrandMark />
-          <span>Nod</span>
+          <span>inferAgent</span>
         </a>
       </div>
       <nav className="main-nav" aria-label="Main navigation" id="sidebar-navigation">

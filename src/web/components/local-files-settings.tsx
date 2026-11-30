@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useState } from 'react';
 import { KeepOutList } from './keep-out-list';
 import { Notice, Switch } from './ui';
@@ -57,15 +58,15 @@ export function LocalFilesSettings() {
         />
       </div>
       <p className="field-hint">
-        Let Nod work with files in your home folder and external drives in work you start. You can
-        also turn this on or off in chat.
+        Let inferAgent work with files in your home folder and external drives in work you start.
+        You can also turn this on or off in chat.
       </p>
       {!!data.paths.length && (
         <KeepOutList
           title="Kept out of local files"
-          hint="Nod never opens or changes anything in these folders. Tell Nod to add one; only you can remove it here."
+          hint="inferAgent never opens or changes anything in these folders. Tell inferAgent to add one; only you can remove it here."
           items={data.paths}
-          removeLabel={(folder) => `Let Nod into ${folder} again`}
+          removeLabel={(folder) => `Let inferAgent into ${folder} again`}
           disabled={busy}
           onRemove={(folder) => void letIn(folder)}
         />

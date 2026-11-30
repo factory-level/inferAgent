@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createHash, randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -57,7 +58,7 @@ import { logFailure } from './failure-log.ts';
 import { isLocalFilesAction, type LocalFiles } from './local-files.ts';
 
 const unverifiedAccount =
-  "Nod can't confirm this is the same account, so it can't reconnect it in place. Connect the app again as a new connection; the old one stays in Apps until you remove it.";
+  "inferAgent can't confirm this is the same account, so it can't reconnect it in place. Connect the app again as a new connection; the old one stays in Apps until you remove it.";
 const retiredNotionMcp = 'notion_mcp';
 const retiredNotionMessage =
   'This older Notion MCP connection cannot read pages. Connect Notion again, then remove this connection in Apps.';
@@ -139,6 +140,7 @@ type ConnectionRow = {
   turn_id: string | null;
 };
 type IntegrationOptions = {
+  externalApps?: boolean;
   admission?: WorkAdmission;
   analytics?: CaptureAnalytics;
   analyticsConsent?: () => { enabled: boolean; revision?: string };
@@ -385,10 +387,22 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   let activityPolling: Promise<void> | undefined;
   const stop = new AbortController();
   function background(operation: () => Promise<void>) {
-    if (closed) return undefined;
+    if (closed || options.externalApps === false) return undefined;
     return options.admission ? options.admission.run(operation) : Promise.resolve().then(operation);
   }
+  function assertExternalApps(action?: string) {
+    if (options.externalApps === false && (!action || !isLocalFilesAction(action)))
+      throw Object.assign(
+        new IntegrationError(
+          'App connections are managed through inferOS Gatekeepers. Start a new request there.',
+          403,
+        ),
+        { notRun: true },
+      );
+  }
+
   function requiredProvider() {
+    assertExternalApps();
     if (!provider.configured)
       throw new IntegrationError('Configure a connection provider before linking services.', 503);
     return provider;
@@ -407,10 +421,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     const reason = `${wait.code ? `${wait.code}, ` : ''}HTTP ${wait.status}`;
     throw Object.assign(
       new IntegrationError(
-        `The connection service ${wait.status === 429 ? 'is rate limiting this install' : 'is unavailable'} (${reason}), so Nod is not calling it until ${new Date(wait.until).toISOString()}. ${
+        `The connection service ${wait.status === 429 ? 'is rate limiting this install' : 'is unavailable'} (${reason}), so inferAgent is not calling it until ${new Date(wait.until).toISOString()}. ${
           work === 'background'
-            ? 'Nod did not read this source. Do not retry this source now; it is checked again after that time.'
-            : 'Nod did not send this action. It can run after that time.'
+            ? 'inferAgent did not read this source. Do not retry this source now; it is checked again after that time.'
+            : 'inferAgent did not send this action. It can run after that time.'
         }`,
         wait.status,
       ),
@@ -425,6 +439,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
 
   async function connectionRows(ownerId: string, client?: PoolClient) {
     assertOwner(ownerId);
+    if (options.externalApps === false) return [];
     return (
       await (client ?? pool).query<ConnectionRow>(
         `SELECT *,callback_expires<=now() AS callback_expired FROM app_connections WHERE owner_id=$1 ORDER BY created_at,id${client ? ' FOR SHARE' : ''}`,
@@ -704,6 +719,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     listing: { refresh?: boolean; client?: PoolClient } = {},
   ): Promise<Connection[]> {
     assertOwner(ownerId);
+    if (options.externalApps === false) return [];
     const [rows, browserAccounts, discovered] = await Promise.all([
       connectionRows(ownerId, listing.client),
       options.browserAccounts?.(listing.client) ?? [],
@@ -814,7 +830,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                 : 'pending',
           supportsTriggers: supported,
           description: changed
-            ? "Nod's app connection settings changed since this account was connected. Connect it again to use it."
+            ? "inferAgent's app connection settings changed since this account was connected. Connect it again to use it."
             : row?.inbox_reconnect_required
               ? 'Inbox history expired. Reconnect this account to resume new email updates. Review the missing interval separately; reconnecting does not recover it.'
               : service.description,
@@ -1632,6 +1648,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     expectedBinding?: string,
     beforeDispatch?: () => Promise<void>,
   ) {
+    assertExternalApps(action);
     if (isLocalFilesAction(action)) {
       assertOwner(ownerId);
       signal?.throwIfAborted();
@@ -1719,6 +1736,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     expectedBinding?: string,
     work: 'read' | 'background' | 'action' = 'action',
   ) {
+    assertExternalApps(action);
     assertOwner(ownerId);
     signal?.throwIfAborted();
     if (action === 'SEARCH_TOOLS') {
@@ -1895,6 +1913,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     pin = false,
     client?: PoolClient,
   ) {
+    assertExternalApps(action);
     assertOwner(ownerId);
     signal?.throwIfAborted();
     if (isLocalFilesAction(action)) {
@@ -2459,6 +2478,16 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       await Promise.all([refreshing, polling, activityPolling]);
     });
     app.register(async (scope) => {
+      scope.addHook('onRequest', async (request, reply) => {
+        if (
+          (options.externalApps === false ||
+            (request.method !== 'GET' && request.method !== 'HEAD')) &&
+          new URL(request.url, 'http://localhost').pathname.startsWith('/api/apps')
+        )
+          return reply
+            .code(403)
+            .send({ error: 'Connections are managed centrally through inferOS Gatekeepers.' });
+      });
       scope.setErrorHandler((error, _request, reply) => {
         const status =
           error instanceof IntegrationError ||

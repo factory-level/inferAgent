@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import {
   useEffect,
   useMemo,
@@ -366,7 +367,7 @@ function FeedbackDraftDialog({
         if (controller.signal.aborted) return null;
         if (!feedbackReportData(snapshot.content))
           throw new Error(
-            'Update Nod to prepare a redacted diagnostic report, or continue without one.',
+            'Update inferAgent to prepare a redacted diagnostic report, or continue without one.',
           );
         reportRef.current = snapshot;
         setReport(snapshot);

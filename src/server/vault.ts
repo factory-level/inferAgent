@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { transaction } from './transaction.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -480,7 +481,7 @@ export async function createVault(pool: Pool, options: VaultOptions) {
       .catch(() => {
         keyPromise = undefined;
         throw new VaultError(
-          'Nod can’t open your Vault. Restore the Vault key and restart Nod.',
+          'inferAgent can’t open your Vault. Restore the Vault key and restart inferAgent.',
           503,
         );
       });

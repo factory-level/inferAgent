@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useId, useRef, useState } from 'react';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -334,7 +335,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
                     {message ? (
                       <>
                         <span className="chat-search-meta">
-                          <strong>{message.role === 'user' ? 'You' : 'Nod'}</strong>
+                          <strong>{message.role === 'user' ? 'You' : 'inferAgent'}</strong>
                           <time dateTime={message.createdAt}>
                             {formatDateTime(message.createdAt, dateFormat)}
                           </time>

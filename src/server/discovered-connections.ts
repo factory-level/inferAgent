@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { bundledApps, appAccessPath, type BundledApp } from './app-catalog.ts';
 import { appRequestUrl, appRequestHeaders } from './app-requests.ts';
@@ -543,7 +544,7 @@ export async function createDiscoveredConnections(
         .local(url.origin)
         .transport.validateEndpoint(endpoint)
         .catch(() => {
-          throw error(`Nod could not reach ${url.host}. Check the address.`);
+          throw error(`inferAgent could not reach ${url.host}. Check the address.`);
         });
       local = true;
       const advertised = await options
@@ -597,7 +598,7 @@ export async function createDiscoveredConnections(
       pending.service !== 'n8n'
         ? `${server.name} MCP setup failed.`
         : parsed.token
-          ? `Nod could not use this token at ${url.host}. Check the address and the token in ${server.name} under Settings, Instance-level MCP.`
+          ? `inferAgent could not use this token at ${url.host}. Check the address and the token in ${server.name} under Settings, Instance-level MCP.`
           : `${server.name} did not answer at ${url.host}. Check the address, and turn on MCP access in ${server.name} under Settings, Instance-level MCP.`;
     try {
       return parsed.token
@@ -1380,7 +1381,8 @@ export async function createDiscoveredConnections(
         ...(row.reconnect_required && !newAccount ? { connectionId: row.id } : {}),
         paths: row.paths.map((path) => {
           if (path.kind === 'cli') {
-            if (!path.source || !path.env) throw error('Ask Nod to set up this CLI again.', 409);
+            if (!path.source || !path.env)
+              throw error('Ask inferAgent to set up this CLI again.', 409);
             return {
               kind: path.kind,
               command: path.command,
@@ -1800,7 +1802,7 @@ export async function createDiscoveredConnections(
             .transport.validateEndpoint(parsed.data.endpoint)
             .catch((local: unknown) => {
               throw error(
-                `Nod could not use ${origin}: ${local instanceof Error ? local.message : String(local)}`,
+                `inferAgent could not use ${origin}: ${local instanceof Error ? local.message : String(local)}`,
               );
             });
           localOrigin = origin;

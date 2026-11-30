@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useRef, useState } from 'react';
 import type { ScheduleRunPresentation } from '../../shared/presentation';
 import { appPages } from '../../shared/app-links';
@@ -23,7 +24,7 @@ function skippedText(run: ScheduleRunPresentation) {
   const stopped = run.skipped.filter((skip) => skip.reason === 'stopped').length;
   const paused = run.skipped.length - stopped;
   return [
-    stopped ? `${runs(stopped)} skipped while Nod was off or this computer was asleep.` : '',
+    stopped ? `${runs(stopped)} skipped while inferAgent was off or this computer was asleep.` : '',
     paused ? `${runs(paused)} skipped while the model was paused after failed requests.` : '',
   ]
     .filter(Boolean)
@@ -164,7 +165,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
           <p className="schedule-run-sentence">
             <CircleAlert size={16} aria-hidden="true" />
             <span>
-              {late && `Tried at ${time(run.startedAt)}, when Nod was running again. `}
+              {late && `Tried at ${time(run.startedAt)}, when inferAgent was running again. `}
               {run.reason}
               {run.reason && !/[.!?]$/.test(run.reason) ? '.' : ''}
               {run.code && <code className="schedule-run-code">{run.code}</code>}

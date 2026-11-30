@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useState } from 'react';
 import { KeepOutList } from './keep-out-list';
 import { Button, Notice, Switch } from './ui';
@@ -21,11 +22,11 @@ const path = '/api/computer-use';
 const permissionText = {
   accessibility: {
     label: 'Accessibility',
-    hint: 'Lets Nod read app windows and press their controls.',
+    hint: 'Lets inferAgent read app windows and press their controls.',
   },
   screen: {
     label: 'Screen Recording',
-    hint: 'Lets Nod take a picture of one app window when its controls aren’t enough.',
+    hint: 'Lets inferAgent take a picture of one app window when its controls aren’t enough.',
   },
 } as const;
 
@@ -45,7 +46,7 @@ export function ComputerUseSettings() {
   if (!data.available)
     return (
       <section className="account-region">
-        <p className="field-hint">Computer use works in the Nod desktop app.</p>
+        <p className="field-hint">Computer use works in the inferAgent desktop app.</p>
       </section>
     );
 
@@ -63,7 +64,9 @@ export function ComputerUseSettings() {
   }
 
   const mac = data.platform === 'darwin';
-  const label = mac ? 'Let Nod use apps on this Mac' : 'Let Nod use apps on this computer';
+  const label = mac
+    ? 'Let inferAgent use apps on this Mac'
+    : 'Let inferAgent use apps on this computer';
   const fileManager = mac
     ? 'Finder'
     : data.platform === 'win32'
@@ -90,10 +93,10 @@ export function ComputerUseSettings() {
           />
         </div>
         <p className="field-hint">
-          Experimental. Nod opens an app only when your request names it or needs it, and asks
-          before a step that sends, saves over, deletes or buys anything. Browsers and code editors
-          stay view-only; known terminals, system settings, {fileManager} and password managers are
-          never used. To keep Nod out of any other app, tell Nod.
+          Experimental. inferAgent opens an app only when your request names it or needs it, and
+          asks before a step that sends, saves over, deletes or buys anything. Browsers and code
+          editors stay view-only; known terminals, system settings, {fileManager} and password
+          managers are never used. To keep inferAgent out of any other app, tell inferAgent.
         </p>
       </section>
       {data.enabled && data.platform === 'linux' && !data.permissions.ready && (
@@ -101,7 +104,7 @@ export function ComputerUseSettings() {
           <p className="field-hint">
             {data.permissions.sandboxed
               ? 'Computer use doesn’t work in the Flatpak app yet: its sandbox can’t reach other apps.'
-              : 'Nod can’t reach the accessibility service on this computer. On Linux, install at-spi2-core, turn on assistive technologies in your desktop’s accessibility settings, then sign out and back in.'}
+              : 'inferAgent can’t reach the accessibility service on this computer. On Linux, install at-spi2-core, turn on assistive technologies in your desktop’s accessibility settings, then sign out and back in.'}
           </p>
         </section>
       )}
@@ -130,10 +133,10 @@ export function ComputerUseSettings() {
               {mac && data.permissions[which] !== 'granted' && (
                 <>
                   {
-                    ' macOS opens System Settings, Privacy & Security; turn on Nod there, then come back.'
+                    ' macOS opens System Settings, Privacy & Security; turn on inferAgent there, then come back.'
                   }
                   {which === 'screen' &&
-                    ' If you already turned it on, quit and reopen Nod; macOS applies it only after a restart.'}
+                    ' If you already turned it on, quit and reopen inferAgent; macOS applies it only after a restart.'}
                 </>
               )}
             </p>
@@ -143,9 +146,9 @@ export function ComputerUseSettings() {
         <section className="account-region">
           <KeepOutList
             title="Kept out of computer use"
-            hint="Nod never uses these apps. Tell Nod to add one; only you can remove it here."
+            hint="inferAgent never uses these apps. Tell inferAgent to add one; only you can remove it here."
             items={data.keptOut}
-            removeLabel={(bundle) => `Let Nod use ${bundle} again`}
+            removeLabel={(bundle) => `Let inferAgent use ${bundle} again`}
             disabled={busy}
             onRemove={(bundle) =>
               void save(() =>

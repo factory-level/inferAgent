@@ -1,3 +1,4 @@
+/* Modified by InferLab for the inferAgent local fork, 2026-11-29. */
 :root {
   color-scheme: light;
   --white: #fafafa;
@@ -15,12 +16,12 @@
   --gray-80: #464646;
   --gray-85: #353535;
   --gray-90: #242424;
-  --pink-10: #ffe8ec;
-  --pink-20: #ffd0d9;
-  --pink-30: #ffbcca;
-  --brand-pink: #ff91ac;
-  --pink-70: #87003c;
-  --pink-80: #5a0026;
+  --pink-10: #ede9fe;
+  --pink-20: #ddd6fe;
+  --pink-30: #c4b5fd;
+  --brand-pink: #a78bfa;
+  --pink-70: #6d28d9;
+  --pink-80: #4c1d95;
   --background: var(--white);
   --canvas: var(--background);
   --sidebar: #f5f5f5;

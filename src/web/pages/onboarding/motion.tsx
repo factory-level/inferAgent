@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { NodGlyph, prefersReducedMotion } from '../../components/motion';
 import { Button } from '../../components/ui';
@@ -76,7 +77,7 @@ function Typing({ on = true }: { on?: boolean }) {
       className="ob-bubble ob-typing"
       data-on={on}
       role={on ? 'status' : undefined}
-      aria-label={on ? 'Nod is typing' : undefined}
+      aria-label={on ? 'inferAgent is typing' : undefined}
       aria-hidden={!on}
     >
       <span />

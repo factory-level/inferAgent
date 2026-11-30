@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { z } from 'zod';
@@ -35,7 +36,7 @@ function renderIntegrationBrowser(
   const introduction = continuation.id
     ? ''
     : `<div id="introduction">${notice.body}<button id="connect" type="button">${notice.button}</button></div>`;
-  return String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${continuation.id ? 'Connect your app' : notice.title} · Nod</title><style nonce="${nonce}">${integrationPageStyle}</style></head><body><main${continuation.id ? ' hidden' : ''}>${continuation.id ? '' : notice.route}<h1 id="heading">${continuation.id ? 'Opening sign-in…' : notice.title}</h1>${introduction}<p id="status" role="status"></p></main><script nonce="${nonce}">
+  return String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${continuation.id ? 'Connect your app' : notice.title} · inferAgent</title><style nonce="${nonce}">${integrationPageStyle}</style></head><body><main${continuation.id ? ' hidden' : ''}>${continuation.id ? '' : notice.route}<h1 id="heading">${continuation.id ? 'Opening sign-in…' : notice.title}</h1>${introduction}<p id="status" role="status"></p></main><script nonce="${nonce}">
 const brokerOrigin=${broker};
 const bridgeKey=${secret};
 const expected=${expected};
@@ -85,7 +86,7 @@ location.replace(target.href);
 }
 }catch(error){
 try{sessionStorage.removeItem(slot);if(database)await stored('take');}catch{}
-content.hidden=false;document.body.classList.add('failed');document.title='Sign-in could not be completed · Nod';document.getElementById('heading').textContent='Sign-in could not be completed';document.getElementById('status').textContent=error?.reply||'Return to Nod and try again.';
+content.hidden=false;document.body.classList.add('failed');document.title='Sign-in could not be completed · inferAgent';document.getElementById('heading').textContent='Sign-in could not be completed';document.getElementById('status').textContent=error?.reply||'Return to inferAgent and try again.';
 }finally{clearTimeout(waiting);database?.close();}})();
 </script></body></html>`;
 }
@@ -226,7 +227,7 @@ export function createIntegrationBrowser(options?: {
             error:
               error instanceof IntegrationConnectionError
                 ? error.message
-                : 'The app connection could not be started. Return to Nod and try again.',
+                : 'The app connection could not be started. Return to inferAgent and try again.',
           });
         }
       });

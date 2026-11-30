@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import {
   useEffect,
   useLayoutEffect,
@@ -479,7 +480,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
                 <Bubble>
                   <strong>Tell me a bit about yourself so I can help from day one.</strong>
                   {usageShared &&
-                    ' I also share your answers with the Nod team to improve Nod. You can turn that off in Settings.'}
+                    ' Your answers are not sent to upstream analytics in this local fork.'}
                 </Bubble>,
               ]
             : []),

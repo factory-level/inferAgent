@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useNotificationChoice } from '../../../components/browser-notifications';
 import { useDesktopSettings } from '../../../components/desktop-settings';
 import { Ellipsis, X } from '../../../components/icons';
@@ -25,15 +26,15 @@ function SampleBanner() {
     return (
       <div className="ob-notify-banner" data-platform="windows" aria-hidden="true">
         <span className="ob-notify-app">
-          <img src="/nod-logo.png" alt="" />
-          <span>Nod</span>
+          <img src="/inferlab-mark.svg" alt="" />
+          <span>inferAgent</span>
           <Ellipsis size={14} />
           <X size={14} />
         </span>
         <span className="ob-notify-content">
-          <img src="/nod-logo.png" alt="" />
+          <img src="/inferlab-mark.svg" alt="" />
           <span className="ob-notify-text">
-            <strong>Nod</strong>
+            <strong>inferAgent</strong>
             <span>{sample}</span>
           </span>
         </span>
@@ -41,10 +42,10 @@ function SampleBanner() {
     );
   return (
     <div className="ob-notify-banner" aria-hidden="true">
-      <img src="/nod-logo.png" alt="" />
+      <img src="/inferlab-mark.svg" alt="" />
       <div className="ob-notify-text">
         <span className="ob-notify-head">
-          <strong>Nod</strong>
+          <strong>inferAgent</strong>
           <span>now</span>
         </span>
         <span>{sample}</span>

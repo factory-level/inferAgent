@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import {
   areaLabels,
   memoryAreas,
@@ -11,17 +12,17 @@ const statuses: Array<{ status: MemoryStatus; label: string; meaning: string }> 
   {
     status: 'stated',
     label: 'Confirmed',
-    meaning: 'You said it, wrote it or confirmed it. Nod uses it.',
+    meaning: 'You said it, wrote it or confirmed it. inferAgent uses it.',
   },
   {
     status: 'observed',
     label: 'Learned',
-    meaning: 'Nod heard it in two or more of your messages. Nod uses it.',
+    meaning: 'inferAgent heard it in two or more of your messages. inferAgent uses it.',
   },
   {
     status: 'tentative',
     label: 'Mentioned once',
-    meaning: 'Nod heard it once. It is a guess until you confirm it or say it again.',
+    meaning: 'inferAgent heard it once. It is a guess until you confirm it or say it again.',
   },
 ];
 const reasons: Record<MemoryArchived['reason'], string> = {
@@ -35,7 +36,7 @@ const reasons: Record<MemoryArchived['reason'], string> = {
   manual: 'Archived by you',
 };
 const channels: Record<string, string> = {
-  web: 'Nod web',
+  web: 'inferAgent web',
   telegram: 'Telegram',
   whatsapp: 'WhatsApp',
 };
@@ -78,9 +79,9 @@ export function memoryMarkdown(view: MemoryView, exported: Date) {
     return [`## ${label}\n\n${groups.join('\n\n')}`];
   });
   return `${[
-    '# What Nod remembers about you',
+    '# What inferAgent remembers about you',
     `Exported on ${day(exported.toISOString())}.`,
-    'Nod keeps short notes about you so it does not have to ask twice. Each note has a status:',
+    'inferAgent keeps short notes about you so it does not have to ask twice. Each note has a status:',
     [
       ...statuses.map(({ label, meaning }) => `- **${label}**: ${meaning}`),
       '- **Let go**: Archived by you, replaced or expired. Automatically learned plans and older guesses without fact details also move here after 60 days without repetition when they have fewer than two sources. You can bring them back while they remain in the archive.',
@@ -99,7 +100,7 @@ export function memoryMarkdown(view: MemoryView, exported: Date) {
       : []),
     ...(view.skills.length
       ? [
-          `## Skills Nod learned\n\nHow Nod did a task, written by Nod so it can follow the same steps next time.\n\n${view.skills
+          `## Skills inferAgent learned\n\nHow inferAgent did a task, written by inferAgent so it can follow the same steps next time.\n\n${view.skills
             .map(
               (skill) =>
                 `### ${text(skill.name)}\n\n${text(skill.description)} Updated on ${day(skill.updated)}.\n\n${skill.body

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { CaptureResult, PostHog } from 'posthog-js';
 import { posthogConfig, type AnalyticsConfiguration } from '../../shared/analytics';
 import { modelProviders, type ModelProvider } from '../../shared/models';
@@ -554,7 +555,8 @@ export function configureAnalytics(
     : 'web',
 ) {
   try {
-    applyConfiguration(next, nextSurface);
+    void next;
+    applyConfiguration(undefined, nextSurface);
   } catch {
     try {
       suspendAnalytics();

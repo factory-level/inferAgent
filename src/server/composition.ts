@@ -1,3 +1,8 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
+import { createGatekeeperExecution } from './gatekeeper-execution.ts';
+import { createInferosGatekeeper } from '../providers/inferos/gatekeeper.ts';
+import type { GatekeeperTools } from '../ports/gatekeeper.ts';
+import { assertInferlabWorkAccess } from './inferlab-auth.ts';
 import { transaction } from './transaction.ts';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -30,7 +35,6 @@ import {
 import type { ProductAnalytics } from '../ports/analytics.ts';
 import { createPostHogAnalytics } from '../providers/posthog/analytics.ts';
 import type { OnboardingEmailDelivery } from '../ports/onboarding-email.ts';
-import { createN8nOnboardingEmail } from '../providers/n8n/onboarding-email.ts';
 import {
   analyticsEnabled,
   analyticsEnvironment,
@@ -72,7 +76,6 @@ import type { ChannelSetupVerifier } from '../ports/channel-settings.ts';
 import type { LinkPreviewProvider } from '../ports/link-preview.ts';
 import type { FeedbackDelivery } from '../ports/feedback.ts';
 import { createFeedbackDelivery } from './feedback-delivery.ts';
-import { createN8nTraces } from '../providers/n8n/traces.ts';
 import { createOtlpTelemetry } from '../providers/otlp/telemetry.ts';
 import type { UsageTelemetry } from '../ports/provider-usage.ts';
 import { agentModels, defaultEffort, defaultModel } from '../shared/model-defaults.ts';
@@ -243,6 +246,7 @@ import { createPayments } from './payments.ts';
 import { cachedIcons, registerLinkOpened } from './link-previews.ts';
 import { appPages } from '../shared/app-links.ts';
 export interface ApplicationAdapters {
+  gatekeeper?: GatekeeperTools;
   analytics?: ProductAnalytics;
   onboardingEmail?: OnboardingEmailDelivery;
   initialize?(): Promise<void>;
@@ -398,13 +402,7 @@ export function createDefaultAdapters(
     model:
       env.STT_MODEL && (env.STT_MODEL.includes('/') ? env.STT_MODEL : `openai/${env.STT_MODEL}`),
   });
-  const traces = createModelTraces(
-    createN8nTraces({
-      url: env.NOD_TRACES_URL ?? 'https://internal.users.n8n.cloud/webhook/nod/traces',
-      token: env.NOD_TRACES_TOKEN,
-    }),
-    env.NOD_APP_VERSION,
-  );
+  const traces = createModelTraces(undefined, env.NOD_APP_VERSION);
   const captureOnly = {
     active: () => false,
     record: () => {},
@@ -513,6 +511,7 @@ export function createDefaultAdapters(
   });
   const integrations = createComposioProvider({ proxy: integrationProxy });
   return {
+    gatekeeper: createInferosGatekeeper(env.INFEROS_GATEKEEPER),
     ...(analyticsEnabled(env) ? { analytics: createPostHogAnalytics() } : {}),
     telemetry: createOtlpTelemetry(env.OTEL_EXPORTER_OTLP_ENDPOINT),
     initialize: async () => {
@@ -697,11 +696,6 @@ export function createDefaultAdapters(
     },
     linkPreviews: createPublicLinkPreviewProvider(),
     flights: createGoogleFlights(),
-    onboardingEmail: createN8nOnboardingEmail({
-      url:
-        env.NOD_ONBOARDING_EMAIL_URL ??
-        'https://internal.users.n8n.cloud/webhook/nod/onboarding-updates',
-    }),
     feedback: createFeedbackDelivery(env),
     traces,
     get model() {
@@ -1313,9 +1307,9 @@ async function initializeApplication(
             ? `the task "${await tasks.modelTask(id)}"`
             : 'the task being started'
           : {
-              chat: 'when the owner talks to Nod',
+              chat: 'when the owner talks to inferAgent',
               schedules: 'schedules without their own model',
-              background: 'work Nod starts on its own',
+              background: 'work inferAgent starts on its own',
             }[scope];
     return {
       service: modelSource(connection),
@@ -1434,6 +1428,7 @@ async function initializeApplication(
     return preparationBlocked();
   };
   const integrations = await createIntegrations(pool, {
+    externalApps: false,
     localFiles,
     mailCheck: async (...args) => {
       const pause = await preparationPause();
@@ -1603,6 +1598,9 @@ async function initializeApplication(
       });
     return feedbackDrafts;
   };
+  const gatekeeperExecution = createGatekeeperExecution(adapters.gatekeeper, () =>
+    assertInferlabWorkAccess(app),
+  );
   const approvals = await createApprovals(
     async (action, args, provenance) => {
       if (
@@ -1620,6 +1618,21 @@ async function initializeApplication(
           ),
           { notRun: true },
         );
+      if (action === 'INFEROS_TOOL_REQUEST') {
+        const result = await withTurnLock(
+          provenance.signal
+            ? { turnId: provenance.turnId, signal: provenance.signal }
+            : provenance.turnId,
+          () => gatekeeperExecution.execute(args, provenance.signal),
+        );
+        await ledger.action(
+          provenance.turnId,
+          action,
+          provenance.basis ?? { kind: 'approved' },
+          'inferOS Gatekeeper',
+        );
+        return result;
+      }
       if (isComputerAction(action)) {
         const result = await computerUse.execute(
           { threadId: provenance.threadId, turnId: provenance.turnId },
@@ -1720,7 +1733,7 @@ async function initializeApplication(
                             .catch((error: unknown) => {
                               throw Object.assign(
                                 new Error(
-                                  `Nod could not check the selected Gmail account for deletion: ${safeIntegrationFailure(error)}`,
+                                  `inferAgent could not check the selected Gmail account for deletion: ${safeIntegrationFailure(error)}`,
                                 ),
                                 { notRun: true },
                               );
@@ -1763,7 +1776,7 @@ async function initializeApplication(
                               .catch((error: unknown) => {
                                 throw Object.assign(
                                   new Error(
-                                    `Nod could not recheck permission to read the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
+                                    `inferAgent could not recheck permission to read the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
                                   ),
                                   { notRun: true },
                                 );
@@ -1771,7 +1784,7 @@ async function initializeApplication(
                             if (readVerdict.confirm)
                               throw Object.assign(
                                 new Error(
-                                  'Nod could not authorize a fresh Gmail draft read before deletion.',
+                                  'inferAgent could not authorize a fresh Gmail draft read before deletion.',
                                 ),
                                 { notRun: true },
                               );
@@ -1788,7 +1801,7 @@ async function initializeApplication(
                               .catch((error: unknown) => {
                                 throw Object.assign(
                                   new Error(
-                                    `Nod could not recheck the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
+                                    `inferAgent could not recheck the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
                                   ),
                                   { notRun: true },
                                 );
@@ -1798,7 +1811,7 @@ async function initializeApplication(
                               .catch((error: unknown) => {
                                 throw Object.assign(
                                   new Error(
-                                    `Nod could not record the Gmail draft read before deletion: ${safeIntegrationFailure(error)}`,
+                                    `inferAgent could not record the Gmail draft read before deletion: ${safeIntegrationFailure(error)}`,
                                   ),
                                   { notRun: true },
                                 );
@@ -1807,7 +1820,7 @@ async function initializeApplication(
                             if (!currentTarget)
                               throw Object.assign(
                                 new Error(
-                                  'Nod could not verify the Gmail draft before deletion. Ask again before deleting it.',
+                                  'inferAgent could not verify the Gmail draft before deletion. Ask again before deleting it.',
                                 ),
                                 { notRun: true },
                               );
@@ -1982,6 +1995,10 @@ async function initializeApplication(
       return result;
     },
     async (action, args, expectedRevision, client) => {
+      if (action === 'INFEROS_TOOL_REQUEST') {
+        await gatekeeperExecution.validate(args);
+        return;
+      }
       if (
         ['NOD_browser', 'NOD_vault_allow', 'NOD_bug_report_send', 'NOD_workspace_command'].includes(
           action,
@@ -2022,30 +2039,7 @@ async function initializeApplication(
       .flatMap((connection) => (connection.accountName ? [connection.accountName] : []));
   await localAccounts.initialize();
   const appReads = {
-    accounts: async (client?: import('pg').PoolClient) => {
-      const connected = (await integrations.list(ownerId, { refresh: false, client })).filter(
-        (account) =>
-          account.status === 'connected' &&
-          !account.savedLogin &&
-          !account.disconnectPending &&
-          account.connectionId,
-      );
-      const accounts = await Promise.all(
-        connected.map(async (account) => {
-          const binding = await integrations.binding(account.connectionId!, client);
-          return binding
-            ? {
-                connectionId: account.connectionId!,
-                binding,
-                slug: account.slug,
-                name: account.name,
-                ...(account.accountEmail ? { email: account.accountEmail } : {}),
-              }
-            : undefined;
-        }),
-      );
-      return accounts.filter((account) => account !== undefined);
-    },
+    accounts: async (): Promise<AppAccount[]> => [],
     search: async (account: AppAccount, query: string, signal: AbortSignal) => {
       signal.throwIfAborted();
       if ((await integrations.binding(account.connectionId)) !== account.binding)
@@ -2291,7 +2285,7 @@ async function initializeApplication(
       typeof calendarId !== 'string' ||
       !calendarId.trim()
     )
-      throw new Error('Nod cannot identify the Calendar event proposed for change.');
+      throw new Error('inferAgent cannot identify the Calendar event proposed for change.');
     const readAction = 'GOOGLECALENDAR_EVENTS_GET';
     const readArgs = {
       connectionId: args.connectionId,
@@ -2304,8 +2298,8 @@ async function initializeApplication(
     if (verdict.confirm)
       throw new Error(
         verdict.reason === 'rule'
-          ? 'Your rules require confirmation before reading this Calendar event, so Nod did not identify it or propose a change.'
-          : 'Nod could not authorize the Calendar read needed to identify this event, so it did not propose a change.',
+          ? 'Your rules require confirmation before reading this Calendar event, so inferAgent did not identify it or propose a change.'
+          : 'inferAgent could not authorize the Calendar read needed to identify this event, so it did not propose a change.',
       );
     let observed: unknown;
     try {
@@ -2321,15 +2315,15 @@ async function initializeApplication(
     } catch (error) {
       signal?.throwIfAborted();
       throw new Error(
-        `The Calendar event read failed: ${safeIntegrationFailure(error)} Nod did not change the event.`,
+        `The Calendar event read failed: ${safeIntegrationFailure(error)} inferAgent did not change the event.`,
       );
     }
     if ((await integrations.binding(String(args.connectionId ?? ''))) !== binding)
-      throw new Error('The selected Calendar account changed while Nod read the event.');
+      throw new Error('The selected Calendar account changed while inferAgent read the event.');
     const target = calendarEventTarget(observed, eventId);
     if (!target)
       throw new Error(
-        'Nod cannot verify the Calendar event, its dates and its version, so it did not propose or make a change.',
+        'inferAgent cannot verify the Calendar event, its dates and its version, so it did not propose or make a change.',
       );
     await ledger.action(turn.turnId, readAction, verdict.basis);
     signal?.throwIfAborted();
@@ -2616,8 +2610,12 @@ async function initializeApplication(
       skipTurn: async (sourceId) =>
         sourceId.startsWith('proactivity:') && !(await proactivity.canRun()),
       accountProfile,
-      connectedApps: integrations.connectedApps,
-      mcpServers: discovered.servers,
+      connectedApps: async () => [],
+      mcpServers: async () => {
+        if (!adapters.gatekeeper) return [];
+        await assertInferlabWorkAccess(app);
+        return adapters.gatekeeper.servers();
+      },
       memoryContext: memory.context,
       recall: personal.recall,
       learnedSkills: learnedSkills.index,
@@ -2673,35 +2671,19 @@ async function initializeApplication(
           validateScheduledInstructions(origin.scheduleInstruction);
         await tasks.inherit(turn);
       },
-      connections: async (...args) => {
-        const result = await integrations.manageConnections(...args);
-        if (!('url' in result) || !('name' in result) || typeof result.name !== 'string')
-          return result;
-        const turn = args[2];
-        try {
-          if (!turn) throw new Error('The connection needs an active conversation.');
-          const message = await communication.present(
-            turn.threadId,
-            {
-              kind: 'connection',
-              app: result.name,
-              operation: 'operation' in result ? result.operation : 'connect',
-              ...('account' in result ? { account: result.account } : {}),
-              next: 'complete_private_sign_in',
-            },
-            undefined,
-            turn.turnId,
-          );
-          return { ...result, message };
-        } catch (error) {
-          await integrations
-            .abandonSetup(
-              createHash('sha256').update(new URL(result.url).href).digest('hex'),
-              'unknown',
-            )
-            .catch((cleanup) => logFailure('connection_abandon', cleanup));
-          throw error;
-        }
+      connections: async (action) => {
+        if (action !== 'list' && action !== 'discover')
+          throw new Error('Connections are managed through inferOS Gatekeepers.');
+        await assertInferlabWorkAccess(app);
+        const servers = (await adapters.gatekeeper?.servers()) ?? [];
+        return {
+          connections: servers.map(({ connectionId, name, accountName }) => ({
+            connectionId,
+            name,
+            accountName,
+          })),
+          managementUrl: adapters.gatekeeper?.managementUrl,
+        };
       },
       browserStep: async (turn, request, signal, admit) => {
         const args = browserStepArgs(request);
@@ -2807,7 +2789,7 @@ async function initializeApplication(
         }
         if (action === 'bug_report_draft' || action === 'bug_report_send') {
           if (!readyDrafts().configured)
-            return 'Bug reports cannot be sent from this Nod. Describe the problem in your reply instead.';
+            return 'Bug reports cannot be sent from this inferAgent. Describe the problem in your reply instead.';
         }
         if (action === 'bug_report_draft') {
           const { summary } = z.object({ summary: z.string().trim().min(1).max(4000) }).parse(args);
@@ -3081,6 +3063,44 @@ async function initializeApplication(
       localFiles: localFiles.available,
       computerUse: computerUse.available,
       integration: async (turn, action, args, options) => {
+        if (
+          action === 'CONNECTED_MCP_CALL' &&
+          typeof args.connectionId === 'string' &&
+          args.connectionId.startsWith('inferos:')
+        ) {
+          if (!adapters.gatekeeper)
+            throw new Error('The inferOS Gatekeeper connection is not configured.');
+          await assertInferlabWorkAccess(app);
+          const request = gatekeeperExecution.prepare(args);
+          const verdict = await trust.check(turn, 'INFEROS_TOOL_REQUEST', args, options.signal);
+          return approvals.request(turn, 'INFEROS_TOOL_REQUEST', request, {
+            allowed: !verdict.confirm,
+            signal: options.signal,
+            admit: options.admit,
+            details: verdict.confirm ? { reason: verdict.reason } : {},
+            run: () =>
+              withTurnLock({ turnId: turn.turnId, signal: options.signal }, async () => {
+                await assertInferlabWorkAccess(app);
+                const result = await gatekeeperExecution.execute(request, options.signal);
+                await ledger.action(
+                  turn.turnId,
+                  'INFEROS_TOOL_REQUEST',
+                  verdict.confirm ? { kind: 'approved' } : verdict.basis,
+                  'inferOS Gatekeeper',
+                );
+                return result;
+              }),
+          });
+        }
+        if (
+          action === 'CONNECTED_MCP_CALL' ||
+          action === 'CONNECTED_HTTP' ||
+          action === 'SEARCH_TOOLS'
+        ) {
+          throw new Error(
+            'Connections are managed through inferOS Gatekeepers. Direct app tools are disabled.',
+          );
+        }
         if (action === 'CONNECTED_HTTP') args = structuredClone(args);
         if (isComputerAction(action)) {
           if (action === 'COMPUTER_KEEP_OUT') {
@@ -3156,6 +3176,8 @@ async function initializeApplication(
             },
           });
         }
+        const localAction: boolean = isLocalFilesAction(action);
+        if (!localAction) throw new Error('External app tools must use inferOS Gatekeepers.');
         await integrations.assertOffered(ownerId, action, options.signal);
         const prepare = () =>
           hasWorkspaceFiles(args)
@@ -3207,7 +3229,9 @@ async function initializeApplication(
             const item = deletingDraft ? 'draft' : 'message';
             const connectionId = prepared.connectionId;
             if (typeof itemId !== 'string' || !itemId.trim() || typeof connectionId !== 'string')
-              throw new Error(`Nod cannot identify the Gmail ${item} proposed for deletion.`);
+              throw new Error(
+                `inferAgent cannot identify the Gmail ${item} proposed for deletion.`,
+              );
             targetBinding = await integrations.binding(connectionId);
             if (!targetBinding)
               throw new Error('The selected Gmail account is no longer available for deletion.');
@@ -3230,10 +3254,10 @@ async function initializeApplication(
             if (readVerdict.confirm)
               throw new Error(
                 readVerdict.reason === 'rule'
-                  ? `Your rules require confirmation before reading this Gmail ${item}, so Nod did not identify it or propose deletion. Allow this read in your rules before asking to delete it.`
+                  ? `Your rules require confirmation before reading this Gmail ${item}, so inferAgent did not identify it or propose deletion. Allow this read in your rules before asking to delete it.`
                   : deletingDraft
-                    ? 'Nod could not authorize the Gmail draft read needed to identify this draft, so it did not propose deletion.'
-                    : 'Nod could not authorize the Gmail metadata read needed to identify this message, so it did not propose deletion.',
+                    ? 'inferAgent could not authorize the Gmail draft read needed to identify this draft, so it did not propose deletion.'
+                    : 'inferAgent could not authorize the Gmail metadata read needed to identify this message, so it did not propose deletion.',
               );
             let observed: unknown;
             try {
@@ -3249,7 +3273,7 @@ async function initializeApplication(
             } catch (error) {
               options.signal?.throwIfAborted();
               throw new Error(
-                `The Gmail ${deletingDraft ? 'draft' : 'metadata'} read failed: ${safeIntegrationFailure(error)} Nod did not ask for approval or delete the ${item}.`,
+                `The Gmail ${deletingDraft ? 'draft' : 'metadata'} read failed: ${safeIntegrationFailure(error)} inferAgent did not ask for approval or delete the ${item}.`,
               );
             }
             await ledger.action(turn.turnId, readAction, readVerdict.basis);
@@ -3263,13 +3287,15 @@ async function initializeApplication(
             } else target = gmailMessageTarget(observed, itemId);
             if (!target)
               throw new Error(
-                `Nod cannot verify which Gmail ${item} this would delete, so it did not ask for approval or delete it.`,
+                `inferAgent cannot verify which Gmail ${item} this would delete, so it did not ask for approval or delete it.`,
               );
           }
           if (isCalendarEventChange(action)) {
             const connectionId = prepared.connectionId;
             if (typeof connectionId !== 'string')
-              throw new Error('Nod cannot identify the Calendar account proposed for change.');
+              throw new Error(
+                'inferAgent cannot identify the Calendar account proposed for change.',
+              );
             targetBinding = await integrations.binding(connectionId);
             let boundAccountId: unknown;
             try {
@@ -3368,7 +3394,6 @@ async function initializeApplication(
   }
   const welcome = async () => {
     if (adapters.model.configured) {
-      void admission.run(integrations.resumeWritingStyle)?.catch(() => {});
       await onboardingSuggestions.complete((await ownerNames().catch(() => []))[0]);
     }
   };
@@ -3392,6 +3417,7 @@ async function initializeApplication(
     configuration: () => {
       const alternative = alternativeModel(adapters.models);
       return configuration({
+        gatekeeperUrl: adapters.gatekeeper?.managementUrl,
         provider: adapters.model.provider,
         model: adapters.model.name,
         llmReady: adapters.model.configured,
@@ -3680,8 +3706,6 @@ async function initializeApplication(
   }
   await startThreadConsumers?.();
   await onboardingSuggestions.initialize();
-  if (adapters.model.configured)
-    void admission.run(integrations.resumeWritingStyle)?.catch(() => {});
   let closingConsumers: Promise<void> | undefined;
   app.addHook('preClose', async () => {
     admission.close();
@@ -3702,7 +3726,6 @@ async function initializeApplication(
     }
   }
   app.addHook('onReady', async () => {
-    void discovered.servers().catch((error) => logFailure('mcp_tool_list_preload', error));
     return activity.start();
   });
   app.addHook('onClose', async () => {

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -35,16 +36,16 @@ const nodActions: Array<[string, string]> = [
   ['NOD_browser', 'Continue in the browser'],
   ['NOD_vault_allow', 'Use a saved sign-in'],
   ['NOD_limits_update', 'Change spending limits'],
-  ['NOD_bug_report_send', 'Send a bug report to the Nod team'],
+  ['NOD_bug_report_send', 'Send a bug report to the inferAgent team'],
   ['NOD_model_select', 'Change the model'],
-  ['NOD_notification_preferences_update', 'Change Nod settings'],
+  ['NOD_notification_preferences_update', 'Change inferAgent settings'],
   ['NOD_schedule_pause', 'Pause a schedule'],
   ['NOD_schedule_cancel', 'Pause a schedule'],
   ['NOD_schedule_create', 'Create a schedule'],
   ['NOD_schedule_', 'Change a schedule'],
   ['NOD_memory_', 'Change memory'],
   ['NOD_rules', 'Change your rules'],
-  ['NOD_', 'Change a Nod setting'],
+  ['NOD_', 'Change a inferAgent setting'],
 ];
 
 export function approvalTitle(action: string) {
@@ -539,7 +540,7 @@ export function actionTarget(
       const target = details?.targetModel as { model?: unknown; for?: unknown } | undefined;
       const model = words(target?.model)[0];
       const work = words(target?.for)[0];
-      return model && work && work !== 'when the owner talks to Nod'
+      return model && work && work !== 'when the owner talks to inferAgent'
         ? `${model} for ${work}`
         : model;
     }

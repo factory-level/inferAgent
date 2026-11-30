@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link2 } from './icons';
 import { api, errorMessage } from '../lib/api';
@@ -74,7 +75,7 @@ export function ManualMcpDialog({
           </span>
           <div>
             <DialogTitle>Connect an MCP server</DialogTitle>
-            <DialogDescription>Add a server to use its tools in Nod.</DialogDescription>
+            <DialogDescription>Add a server to use its tools in inferAgent.</DialogDescription>
           </div>
         </div>
         <form onSubmit={(event) => void submit(event)} autoComplete="off">

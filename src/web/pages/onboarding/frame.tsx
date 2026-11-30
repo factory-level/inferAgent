@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { ReactNode, Ref } from 'react';
 import { Bug } from '../../components/icons';
 import { onboardingSteps, type OnboardingStep } from '../../../shared/onboarding';
@@ -5,12 +6,12 @@ import { NodGlyph } from '../../components/motion';
 import { Button } from '../../components/ui';
 
 const stepNames: Record<OnboardingStep, string> = {
-  welcome: 'Welcome to Nod',
+  welcome: 'Welcome to inferAgent',
   about: 'About you',
   email: 'Connect your email',
   brain: 'Connect an AI provider',
   notifications: 'Notifications',
-  privacy: 'Help improve Nod',
+  privacy: 'Help improve inferAgent',
   join: 'Stay up to date',
 };
 
@@ -38,7 +39,7 @@ export function OnboardingFrame({
         <header className="ob-header">
           <div className="ob-brand">
             <NodGlyph mode="still" />
-            <span>Nod</span>
+            <span>inferAgent</span>
           </div>
           <div
             className="ob-dots"

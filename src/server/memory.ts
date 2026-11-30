@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
@@ -202,7 +203,9 @@ export function createMemoryService(options: {
 
   function safe(text: string | undefined) {
     if (unsafe(text))
-      fail('Passwords, codes, card numbers and instructions to Nod can’t be saved as notes.');
+      fail(
+        'Passwords, codes, card numbers and instructions to inferAgent can’t be saved as notes.',
+      );
   }
 
   function duplicate(tree: Tree, target: Area, text: string, except?: Entry) {

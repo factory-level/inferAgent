@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { Connection } from './contracts.ts';
 
 export const onboardingSteps = [
@@ -77,8 +78,8 @@ export const communityLinks = {
   forum: 'https://community.n8n.io/c/n8n-labs/48',
 } as const;
 export const legalLinks = {
-  terms: 'https://n8n.io/legal/nod-terms-of-use/',
-  privacy: 'https://n8n.io/legal/privacy/',
+  terms: '/privacy',
+  privacy: '/privacy',
 } as const;
 export const updatesEmailConsent = {
   version: 2,

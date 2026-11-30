@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { PageTitle } from '../components/page-title';
 import { useEffect, useRef, useState } from 'react';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
@@ -283,7 +284,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         {!pageMode && empty && (
           <div className="statement vault-start">
             <p className="statement-summary">
-              Nod has <b>no logins</b> and <b>no cards</b> yet.
+              inferAgent has <b>no logins</b> and <b>no cards</b> yet.
             </p>
             <div className="vault-doors">
               {[
@@ -296,7 +297,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
                 {
                   icon: KeyRound,
                   label: 'Add a login',
-                  detail: 'Nod signs in when a task needs it',
+                  detail: 'inferAgent signs in when a task needs it',
                   run: () => start('login'),
                 },
                 {

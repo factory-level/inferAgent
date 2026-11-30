@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -128,7 +129,7 @@ export function profileNote(profile: OnboardingProfile) {
     own(profile.jobsText),
   ].filter(Boolean);
   return [
-    profile.scope && `Where they want Nod’s help: ${label(profileScopes, profile.scope)}.`,
+    profile.scope && `Where they want inferAgent’s help: ${label(profileScopes, profile.scope)}.`,
     roles.length && `What they do: ${roles.join('; ')}.`,
     profileAsksWhoFor(profile.scope, profile.roles) &&
       profile.whoFor &&
@@ -165,45 +166,12 @@ export function createOnboardingProfile(options: {
             if (previous) archive(tree, previous, 'superseded', new Date().toISOString());
           });
       }
-      let shared = false;
-      if (options.profileAnalytics?.enabled()) {
-        const version = options.profileAnalytics.version();
-        const saved = await options.profileAnalytics.submit(profile).catch(() => false);
-        const enabled = options.profileAnalytics.enabled();
-        if (!saved && enabled)
-          return response.code(502).send({
-            error:
-              'Nod couldn’t confirm your choices reached analytics. Try again, or continue without retrying.',
-          });
-        shared = saved && enabled && version === options.profileAnalytics.version();
-      }
-      return { ok: true, shared };
+      return { ok: true, shared: false };
     });
-    app.post('/api/onboarding/updates-email', async (request, response) => {
-      const { email, profile } = updatesEmailInput.parse(request.body);
-      response.header('cache-control', 'no-store');
-      if (!options.updatesEmail)
-        return response
-          .code(404)
-          .send({ error: 'Email updates aren’t available in this version of Nod.' });
-      if (!options.updatesEmail.enabled())
-        return response
-          .code(403)
-          .send({ error: 'Turn on Share usage data before signing up for updates.' });
-      const saved = await options.updatesEmail.submit(email, profile).catch(() => false);
-      if (!options.updatesEmail.enabled())
-        return response.code(409).send({
-          error:
-            'Sharing was turned off while submitting. Your email may already have been saved. Write to privacy@n8n.io to request deletion.',
-        });
-      if (!saved)
-        return response.code(502).send({
-          error:
-            'Nod couldn’t finish signing you up. Your email may already be saved. Try again, or write to privacy@n8n.io to request deletion.',
-        });
-      return { ok: true };
-    });
+    app.post('/api/onboarding/updates-email', async (_request, response) =>
+      response.code(403).send({ error: 'Marketing signup is disabled in this local fork.' }),
+    );
   }
 
-  return { available: Boolean(options.updatesEmail), registerRoutes };
+  return { available: false, registerRoutes };
 }

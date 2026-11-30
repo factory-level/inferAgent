@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { posix, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ConnectedCli, Workspace } from '../../ports/computer.ts';
@@ -176,7 +177,7 @@ export function createCommandWorkspace(options: {
         await error.stop();
         lifecycle = new AbortController();
       } catch (cause) {
-        unavailable ??= `${error.message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Restart Nod before continuing.`;
+        unavailable ??= `${error.message} inferAgent could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Restart inferAgent before continuing.`;
         return unavailable;
       }
     })(recovery);
@@ -191,7 +192,8 @@ export function createCommandWorkspace(options: {
     signal?: AbortSignal,
   ) {
     while (recovery) await recovery;
-    if (disposed) throw new Error('The workspace is unavailable. Restart Nod before continuing.');
+    if (disposed)
+      throw new Error('The workspace is unavailable. Restart inferAgent before continuing.');
     if (unavailable) throw new Error(unavailable);
     const operation = run(signal ? AbortSignal.any([signal, lifecycle.signal]) : lifecycle.signal);
     pending.add(operation);

@@ -1,17 +1,22 @@
-import { onboardingEmailProviders } from '../../../../shared/onboarding';
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { StepProps } from '..';
-import { emailCopy } from './connection-preview';
-import { PersonalConnection } from './personal-connection';
+import { Button } from '../../../components/ui';
 
-export function Email(props: StepProps) {
+export function Email({ onSkip, onNext }: StepProps) {
   return (
-    <PersonalConnection
-      {...props}
-      kind="email"
-      providerSlugs={onboardingEmailProviders}
-      introduction={emailCopy.introduction}
-      action={emailCopy.action}
-      note={emailCopy.note}
-    />
+    <section className="ob-step">
+      <h1>Connections are managed in inferOS</h1>
+      <p>
+        Your administrator manages access through Gatekeepers. There is no separate app signup here.
+      </p>
+      <Button
+        onClick={() => {
+          onSkip?.();
+          onNext();
+        }}
+      >
+        Continue
+      </Button>
+    </section>
   );
 }

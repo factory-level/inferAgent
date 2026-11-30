@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useId, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import {
@@ -109,7 +110,7 @@ function TaskCommands({ id }: { id: string }) {
     <section className="task-commands" aria-label="Workspace commands">
       <p className="task-commands-where">
         <LockKeyhole size={14} aria-hidden="true" />
-        Nod runs these in its isolated workspace. You can view them here.
+        inferAgent runs these in its isolated workspace. You can view them here.
       </p>
       {data.error ? (
         <Notice>{data.error}</Notice>
@@ -507,8 +508,8 @@ export function Scheduled({
               </span>
               <h2 id="schedule-empty-title">Your first schedule</h2>
               <p>
-                Set up a reminder, a regular summary or a check-in. Nod will help you work out what
-                to do and when.
+                Set up a reminder, a regular summary or a check-in. inferAgent will help you work
+                out what to do and when.
               </p>
               <NewPlan onAsk={onAsk} />
               <span className="schedule-empty-note">Start with a conversation.</span>

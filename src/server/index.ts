@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { pool } from './db.ts';
 import { authToken, dataRoot, desktopMode, host, port, publicOrigin, webRoot } from './config.ts';
 import { accessKey } from './access.ts';
@@ -84,7 +85,9 @@ if (!desktopMode && process.env.NODE_ENV !== 'production') {
   });
   await app.register((await import('@fastify/middie')).default);
   app.use((request, response, next) =>
-    request.url?.startsWith('/api/') ? next() : vite.middlewares(request, response, next),
+    request.url?.startsWith('/api/') || request.url?.startsWith('/auth/')
+      ? next()
+      : vite.middlewares(request, response, next),
   );
   app.addHook('preClose', async () => {
     await vite.close();
@@ -139,5 +142,5 @@ if (desktopMode)
     type: 'nod-ready',
     port: listeningPort,
   });
-else if (authToken) console.log(`Nod is ready at ${publicOrigin}`);
-else console.log(`Nod is ready at ${publicOrigin}/#access=${await accessKey(dataRoot)}`);
+else if (authToken) console.log(`inferAgent is ready at ${publicOrigin}`);
+else console.log(`inferAgent is ready at ${publicOrigin}/#access=${await accessKey(dataRoot)}`);

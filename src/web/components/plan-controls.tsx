@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { LoaderCircle, Pencil, Plus } from './icons';
 import type { Schedule } from '../../shared/contracts';
@@ -228,7 +229,7 @@ type ScheduleChange = ReturnType<typeof useDirectChange>;
 
 function pauseNote(pausing: boolean, title: string) {
   return pausing
-    ? `Paused ${title}. Nod will not run it until you resume it.`
+    ? `Paused ${title}. inferAgent will not run it until you resume it.`
     : `Resumed ${title}.`;
 }
 
@@ -495,7 +496,7 @@ function ScheduleEditorForm({
             onChange={(event) => update({ title: event.target.value })}
           />
         </Field>
-        <Field label="What Nod should do">
+        <Field label="What inferAgent should do">
           <textarea
             className="input"
             rows={4}
@@ -595,8 +596,8 @@ function ScheduleEditorForm({
           </div>
           {schedule.kind === 'recurring' && draft.frequency === 'custom' && (
             <p className="field-hint">
-              Custom timing is kept as saved. Choose a repeat option to replace it, or ask Nod to
-              adjust it.
+              Custom timing is kept as saved. Choose a repeat option to replace it, or ask
+              inferAgent to adjust it.
             </p>
           )}
           {schedule.kind === 'recurring' &&

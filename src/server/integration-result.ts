@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
 
 const appResultInlineChars = 40_000;
@@ -98,7 +99,7 @@ function fieldValue(record: Record<string, unknown>, names: string[]) {
 const verificationHidden =
   'Verification email content is private. For a sign-in code, hand the page to the owner with browser handoff so they enter it there.';
 const uncheckedHidden =
-  'Nod could not check whether this email is for signing in, so its content is private.';
+  'inferAgent could not check whether this email is for signing in, so its content is private.';
 
 export function hiddenEmail(value: unknown) {
   const message = (value as { message?: unknown } | null)?.message;
@@ -209,7 +210,7 @@ export async function privateEmailResult(
   const count = [...withheld.values()].reduce((sum, value) => sum + value, 0);
   const contentWithheld = {
     emails: count,
-    message: `The read succeeded, but Nod withheld the subject and content of ${count} ${count === 1 ? 'email' : 'emails'} because it could not check whether they are for signing in: ${[
+    message: `The read succeeded, but inferAgent withheld the subject and content of ${count} ${count === 1 ? 'email' : 'emails'} because it could not check whether they are for signing in: ${[
       ...withheld,
     ]
       .map(([reason, emails]) => `${reason} (${emails})`)

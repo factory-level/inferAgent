@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Chat, ConsoleLogger, convertEmojiPlaceholders, type Root } from 'chat';
 import { TelegramAdapter, TelegramFormatConverter } from '@chat-adapter/telegram';
@@ -510,7 +511,7 @@ export function createChatSdkTransport(
       text: {
         recorded: 'Answer recorded.',
         unavailable: 'No answer was recorded for this tap.',
-        retry: 'Nod is still processing this chat. Try tapping again.',
+        retry: 'inferAgent is still processing this chat. Try tapping again.',
       }[result],
     }).catch(() => {
       throw new MessagingConnectionError('Telegram could not acknowledge the approval tap.');

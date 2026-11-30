@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
@@ -159,7 +160,7 @@ export async function createPayments(
     const cards = await options.cards();
     if (!cards.length)
       throw new PaymentError(
-        'Ask the owner to open Nod and [add a card in Vault](/vault?add=card), then tell you to continue. Do not ask for card details in chat.',
+        'Ask the owner to open inferAgent and [add a card in Vault](/vault?add=card), then tell you to continue. Do not ask for card details in chat.',
       );
     const named = hint?.toLowerCase();
     const matches = named
@@ -178,7 +179,7 @@ export async function createPayments(
 
   async function enter(row: Row, card: VaultPaymentCard, securityCode: string) {
     let value: CardEntry['card'];
-    const message = `Nod entered ${cardName(card)} for ${money(row)} at ${site(row.origin)}. Nod submitted the checkout. Check whether the shop accepted the payment. Do not submit it again.`;
+    const message = `inferAgent entered ${cardName(card)} for ${money(row)} at ${site(row.origin)}. inferAgent submitted the checkout. Check whether the shop accepted the payment. Do not submit it again.`;
     await uses.run(
       {
         id: row.id,

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, type CSSProperties } from 'react';
 import { DataSharing } from '../../../components/data-sharing';
 import { LockKeyhole, MousePointerClick, ShieldCheck, Sparkles } from '../../../components/icons';
@@ -5,7 +6,7 @@ import { NodGlyph } from '../../../components/motion';
 import { Button } from '../../../components/ui';
 import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
-import { legalLinks } from '../../../../shared/onboarding';
+
 import type { StepProps } from '..';
 
 function differentiators(local: boolean) {
@@ -13,7 +14,7 @@ function differentiators(local: boolean) {
     {
       icon: MousePointerClick,
       title: 'Gets tasks done',
-      text: 'Nod uses your apps and its own browser to complete tasks.',
+      text: 'inferAgent uses your apps and its own browser to complete tasks.',
     },
     {
       icon: Sparkles,
@@ -23,12 +24,12 @@ function differentiators(local: boolean) {
     {
       icon: LockKeyhole,
       title: `Runs on your ${local ? 'computer' : 'server'}`,
-      text: 'Nod works in a private workspace. Sign in with your AI provider or use your own key.',
+      text: 'inferAgent works in a private workspace. Sign in with your AI provider or use your own key.',
     },
     {
       icon: ShieldCheck,
       title: 'Keeps you in control',
-      text: 'Nod asks you before taking potentially dangerous actions.',
+      text: 'inferAgent asks you before taking potentially dangerous actions.',
     },
   ];
 }
@@ -56,9 +57,9 @@ export function Welcome({
   return (
     <section className="ob-step ob-welcome">
       <div className="ob-welcome-content">
-        <h1 className="ob-welcome-wordmark" aria-label="Nod">
+        <h1 className="ob-welcome-wordmark" aria-label="inferAgent">
           <NodGlyph size={48} mode="bounce" className="ob-welcome-mark" />
-          <span aria-hidden="true">Nod</span>
+          <span aria-hidden="true">inferAgent</span>
         </h1>
         <p className="ob-welcome-copy">An assistant that takes work off your plate.</p>
         <ul className="ob-welcome-points">
@@ -78,13 +79,7 @@ export function Welcome({
             </li>
           ))}
         </ul>
-        {usageShared && (
-          <p className="ob-welcome-usage">
-            Please keep usage data on so the Nod team can see where I get stuck.
-            <br />
-            <DataSharing className="ob-link" usage traces={traces?.enabled} />
-          </p>
-        )}
+
         <Button onClick={onNext}>{actionLabel}</Button>
       </div>
       {note && <WelcomeNote />}
@@ -95,14 +90,9 @@ export function Welcome({
 export function WelcomeNote() {
   return (
     <p className="ob-welcome-note">
-      This is a preview version of Nod, developed by n8n
-      <br />
-      <a className="ob-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
-        Terms of Use
-      </a>
-      {' · '}
-      <a className="ob-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
-        Privacy policy
+      inferAgent is a local development fork of Nod by n8n.{' '}
+      <a className="ob-link" href="/privacy">
+        Open-source licenses and local-development notice
       </a>
     </p>
   );

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -45,10 +46,8 @@ export const snapshotAnalytics = (capture?: CaptureAnalytics) => capture?.snapsh
 export type MemoryChange = Extract<AnalyticsEvent, { event: 'memory_changed' }>['properties'];
 
 export function analyticsEnabled(env: Record<string, string | undefined>) {
-  const production = env.NODE_ENV === 'production';
-  return (
-    env.NOD_ANALYTICS_ENABLED === 'true' || (env.NOD_ANALYTICS_ENABLED !== 'false' && production)
-  );
+  void env;
+  return false;
 }
 
 export function analyticsEnvironment(

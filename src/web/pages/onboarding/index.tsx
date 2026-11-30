@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import type { AccountUser } from '../../../shared/account';
 import type { ModelsResponse } from '../../../shared/models';
@@ -87,7 +88,7 @@ export function Onboarding({
 }) {
   useBrowserTimeZone();
   const desktop = desktopRuntimeAvailable();
-  const privacy = usageShared || (traces !== undefined && Boolean(onTraces));
+  const privacy = false;
   const models = usePageData<ModelsResponse>('/api/models');
   const [position, setPosition] = useState<{
     step: SetupStep;

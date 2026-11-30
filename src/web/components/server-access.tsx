@@ -1,9 +1,24 @@
-import { useState, type FormEvent } from 'react';
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
+import { useEffect, useState, type FormEvent } from 'react';
 import { apiResponse, responseError } from '../lib/api';
 import { NodGlyph } from './motion';
 import { Button, Field, Input, Notice } from './ui';
 
 export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> }) {
+  const [shared, setShared] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    void apiResponse('/api/session')
+      .then((response) => {
+        if (active) setShared(response.headers.get('x-inferlab-sign-in') === '/auth/inferlab');
+      })
+      .catch(() => {
+        if (active) setShared(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -35,6 +50,19 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
       setBusy(false);
     }
   }
+  if (shared === null) return <main className="server-access-page">Checking sign-in…</main>;
+  if (shared)
+    return (
+      <main className="server-access-page">
+        <section className="server-access">
+          <h1>Sign in with inferlab</h1>
+          <p>Your shared sign-in ended or access to this agent was refused.</p>
+          <a className="ob-link" href="/auth/inferlab">
+            Continue with inferlab
+          </a>
+        </section>
+      </main>
+    );
   return (
     <main className="server-access-page">
       <form
@@ -44,7 +72,7 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
       >
         <header className="server-access-header">
           <NodGlyph size={72} mode="still" />
-          <h1 id="server-access-title">Connect to Nod</h1>
+          <h1 id="server-access-title">Connect to inferAgent</h1>
           <p>
             This server runs your assistant. Every browser and app you connect to it shares the same
             chats, files and connected apps.
@@ -52,7 +80,7 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
         </header>
         <Field
           label="Authentication token"
-          hint="On a self-hosted server, find NOD_AUTH_TOKEN in its .env file. For a local source install, use the access link printed when Nod starts."
+          hint="On a self-hosted server, find NOD_AUTH_TOKEN in its .env file. For a local source install, use the access link printed when inferAgent starts."
         >
           <Input
             type="password"

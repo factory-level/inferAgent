@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useRef, useState } from 'react';
 import type { OnboardingStep } from '../../../../shared/onboarding';
 import { OnboardingFrame } from '../frame';
@@ -35,7 +36,7 @@ export function DesktopPreferencesSetup({
       .then((value) => {
         if (!current) return;
         if (value.preferenceStep !== 'complete')
-          throw new Error('Nod couldn’t finish setup. Try again.');
+          throw new Error('inferAgent couldn’t finish setup. Try again.');
         ready.current();
       })
       .catch((cause) => {

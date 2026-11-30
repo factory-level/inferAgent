@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { appPagePath, appPages } from '../../shared/app-links';
 import {
@@ -864,7 +865,7 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
   if (appPath) {
     const pageName = Object.hasOwn(appPages, appPath)
       ? appPages[appPath as keyof typeof appPages]
-      : 'Nod';
+      : 'inferAgent';
     return (
       <div className="card-band card-action-bar">
         <a className="button button-outline button-sm card-action-link" href={appPath}>

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { z } from 'zod';
 import type { InstructionChange } from './owner-instructions.ts';
 import type { PoolClient } from 'pg';
@@ -113,7 +114,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     if (action === 'notification_preferences_update') {
       const input = changed(preferences.validate(args));
       if (input.localFilesEnabled !== undefined && !dependencies.localFilesAvailable)
-        throw new Error('Local file access works only in the Nod desktop app.');
+        throw new Error('Local file access works only in the inferAgent desktop app.');
       return input;
     }
     if (action === 'model_select') return validateModelChoice(args);

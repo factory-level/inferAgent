@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import {
   spawn,
   type ChildProcessWithoutNullStreams,
@@ -28,7 +29,7 @@ export function createContainerBrowserComputer(options: {
 }): Computer {
   const container = options.container ?? 'nod-browser';
   if (!/^nod-browser(?:-[a-zA-Z0-9_-]+)?$/.test(container))
-    throw new Error('BROWSER_CONTAINER must identify a Nod browser.');
+    throw new Error('BROWSER_CONTAINER must identify a inferAgent browser.');
   const launch = options.spawn ?? spawn;
   return createBridgeComputer({
     namespace: browserNamespace(options.dataRoot),

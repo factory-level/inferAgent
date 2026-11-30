@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { Pool } from 'pg';
 import type { IntegrationIdentityCheckpoint } from '../ports/integration-identity.ts';
 import { lockSetup } from './locks.ts';
@@ -38,7 +39,9 @@ export function createIntegrationIdentityCheckpoint(
         [ownerId, publicKey],
       );
       if (result.rowCount !== 1)
-        throw new Error('Nod’s saved app identity changed. Restore its app data to reconnect.');
+        throw new Error(
+          'inferAgent’s saved app identity changed. Restore its app data to reconnect.',
+        );
     },
   };
 }

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 const browserErrors = {
   browser_click_intercepted:
     'The click was not performed because another element covers the target. Inspect the page again and dismiss the covering dialog or choose another visible control before retrying.',
@@ -20,19 +21,19 @@ const browserErrors = {
   browser_card_paused:
     'A private entry document is still open. Reload it before Pi reads or controls it. Check the result before another attempt.',
   browser_script_paused:
-    'Nod filled a private value on this page, so page scripts are paused here. Use snapshot or screenshot, or reload or move on before running a script.',
+    'inferAgent filled a private value on this page, so page scripts are paused here. Use snapshot or screenshot, or reload or move on before running a script.',
   browser_card_reload:
-    'A script ran on this document, so Nod will not enter a saved value on it. Reload the page and take a fresh snapshot before a new private operation.',
+    'A script ran on this document, so inferAgent will not enter a saved value on it. Reload the page and take a fresh snapshot before a new private operation.',
   browser_card_field:
-    'Nod could not prepare a field for private entry, so nothing more was entered. Check the result before another attempt.',
+    'inferAgent could not prepare a field for private entry, so nothing more was entered. Check the result before another attempt.',
   browser_card_disabled:
-    'The submit control stayed disabled. Nod did not activate it. Check the result before another attempt.',
+    'The submit control stayed disabled. inferAgent did not activate it. Check the result before another attempt.',
   browser_card_site:
     'The approved card field could not accept the value, so nothing more was entered. Check the result before another attempt.',
   browser_card_changed:
     'The checkout page changed. The operation may have reached the site. Check the result before another attempt.',
   browser_target_changed:
-    'Nod could not confirm it was still on the page and control it checked, so nothing was done. Take a fresh snapshot and choose the control again.',
+    'inferAgent could not confirm it was still on the page and control it checked, so nothing was done. Take a fresh snapshot and choose the control again.',
   browser_script_writes: 'This script changes the page, so it needs a check before it runs.',
   browser_download_control:
     'This control is not a download link. Click it, then download without a selector to save the file it starts.',

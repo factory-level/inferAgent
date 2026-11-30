@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useRef } from 'react';
 import { ChevronRight, LoaderCircle } from './icons';
 import type { WorkspaceCommand } from '../../shared/contracts';
@@ -84,7 +85,7 @@ export function WorkspaceCommandDialog({ id, onClose }: { id: string; onClose():
         }}
       >
         <DialogTitle>Workspace command</DialogTitle>
-        <DialogDescription>Commands run in Nod's isolated workspace.</DialogDescription>
+        <DialogDescription>Commands run in inferAgent's isolated workspace.</DialogDescription>
         <CommandOutput id={id} />
       </DialogContent>
     </Dialog>

@@ -1,93 +1,13 @@
-import { useState } from 'react';
-import { DataSharing } from '../../../components/data-sharing';
-import { Rise } from '../../../components/motion';
-import { Button } from '../../../components/ui';
-import { errorMessage } from '../../../lib/api';
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { StepProps } from '..';
-import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
-
-export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShared }: StepProps) {
-  const items = [
-    ...(traces
-      ? [
-          <Bubble>Will you help the Nod team make me better?</Bubble>,
-          <Bubble>
-            I can send our conversations, including what I read and do, to the Nod team at n8n so
-            they can see where I go wrong. I remove the personal details I can recognize first. Kept
-            14 days, never used to train AI.
-          </Bubble>,
-        ]
-      : []),
-    ...(usageShared
-      ? [
-          <Bubble>
-            {traces ? 'I also share' : 'I share'} basic usage data, including your About you choices
-            and the screens you open, but never your messages or screen recordings. You can turn it
-            off in Settings.
-          </Bubble>,
-        ]
-      : []),
-  ];
-  const sequence: RevealStep[] = [
-    { typing: 450 },
-    ...items.slice(1).map(() => ({ wait: 200 })),
-    { wait: 200 },
-  ];
-  const { revealed, typing, done, skip } = useReveal(sequence, {
-    enabled: arrived === 'forward',
-  });
-  const [saving, setSaving] = useState<boolean | null>(null);
-  const [error, setError] = useState('');
-  async function choose(value: boolean) {
-    if (!traces || saving !== null) return;
-    setSaving(value);
-    setError('');
-    try {
-      await traces.onChange(value);
-      onNext();
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setSaving(null);
-    }
-  }
+import { Button } from '../../../components/ui';
+export function Privacy({ onNext }: StepProps) {
   return (
-    <section className="ob-step ob-privacy" onClick={done ? undefined : skip}>
-      <Messages revealed={revealed} typing={typing} items={items} />
-      <Rise show={done} className="ob-choices">
-        <DataSharing
-          className="ob-link ob-data-sharing"
-          usage={Boolean(usageShared)}
-          traces={traces?.enabled}
-        />
-        {traces ? (
-          <>
-            <Button
-              variant="secondary"
-              disabled={saving !== null}
-              aria-busy={saving === false}
-              onClick={() => void choose(false)}
-            >
-              Not now
-            </Button>
-            <Button
-              disabled={saving !== null}
-              aria-busy={saving === true}
-              onClick={() => void choose(true)}
-            >
-              Share traces
-            </Button>
-          </>
-        ) : (
-          <Button onClick={onNext}>{nextLabel ?? 'Continue'}</Button>
-        )}
-        {error && (
-          <p className="ob-choices-error" role="alert" data-analytics-private>
-            {error}
-          </p>
-        )}
-      </Rise>
-      <Footer onBack={onBack} busy={saving !== null} />
+    <section className="ob-step">
+      <h1>Local-development data use</h1>
+      <p>Upstream usage and conversation reporting are disabled.</p>
+      <a href="/privacy">Open-source licenses and local-development notice</a>
+      <Button onClick={onNext}>Continue</Button>
     </section>
   );
 }

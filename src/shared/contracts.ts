@@ -237,6 +237,7 @@ export interface AppSetupStatus {
   }>;
 }
 export interface Configuration {
+  gatekeeperUrl?: string;
   provider: string;
   model: string;
   llmReady: boolean;

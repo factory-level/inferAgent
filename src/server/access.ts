@@ -1,3 +1,5 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
+import { registerInferlabAccess, type InferlabAuth } from './inferlab-auth.ts';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, link, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,7 +21,7 @@ async function localKey(dataRoot: string, name: 'access-key' | 'trace-key') {
   }
   const info = await lstat(path);
   const key = info.isFile() ? await readFile(path, 'utf8') : '';
-  if (!token.test(key)) throw new Error(`Delete ${path} and restart Nod.`);
+  if (!token.test(key)) throw new Error(`Delete ${path} and restart inferAgent.`);
   if (info.mode & 0o077) await chmod(path, 0o600);
   return key;
 }
@@ -32,8 +34,18 @@ export const accessCookie = (port: number) => `nod-access-${port}`;
 export function registerLocalAccess(
   app: FastifyInstance,
   port: number,
-  access: { key: string; desktop?: boolean; origin?: string; bearer?: boolean },
+  access: {
+    key: string;
+    desktop?: boolean;
+    origin?: string;
+    bearer?: boolean;
+    inferlab?: InferlabAuth;
+  },
 ) {
+  const central =
+    access.inferlab && access.origin
+      ? registerInferlabAccess(app, access.inferlab, access.origin)
+      : undefined;
   const desktop = access.desktop === true;
   const origin = access.origin ? new URL(access.origin) : undefined;
   const hosts = new Set(
@@ -61,6 +73,8 @@ export function registerLocalAccess(
             ?.slice(cookie.length + 1);
   const pages = new Set([
     '/',
+    '/auth/inferlab',
+    '/auth/callback',
     '/tasks',
     '/memory',
     '/usage',
@@ -85,15 +99,19 @@ export function registerLocalAccess(
       .header('Cache-Control', 'no-store')
       .header('Content-Security-Policy', "frame-ancestors 'none'");
     const path = request.url.split('?')[0];
+    if (central && path === '/api/access')
+      return reply.code(403).send({ error: 'Use shared inferlab sign-in.' });
     if (!hosts.has(request.headers.host || ''))
       return reply.code(403).send({ error: 'This host is not permitted.' });
     if (
+      !central &&
       !desktop &&
       request.method === 'POST' &&
       ['/api/webhooks/composio', '/api/webhooks/telegram', '/api/webhooks/whatsapp'].includes(path)
     )
       return;
-    if (!desktop && request.method === 'GET' && path === '/api/webhooks/whatsapp') return;
+    if (!central && !desktop && request.method === 'GET' && path === '/api/webhooks/whatsapp')
+      return;
     if (request.headers.origin) {
       let requested: URL;
       try {
@@ -133,19 +151,31 @@ export function registerLocalAccess(
         ((request.method === 'POST' && path === '/api/access') ||
           (request.method === 'GET' && path === '/api/privacy')));
     if (
-      !open &&
+      (!open || !!central) &&
       (path === '/api' ||
         path.startsWith('/api/') ||
         request.routeOptions.url?.startsWith('/api/')) &&
-      !matches(presented(request))
+      !matches(
+        access.inferlab
+          ? request.headers.authorization
+            ? presented(request)
+            : undefined
+          : presented(request),
+      ) &&
+      !(central && (await central(request)))
     )
-      return reply.code(401).send({
-        error: desktop
-          ? 'Open Nod in the desktop app.'
-          : access.bearer
-            ? 'Enter your server authentication token.'
-            : 'Open Nod from the link in your terminal.',
-      });
+      return reply
+        .header('x-inferlab-sign-in', central ? '/auth/inferlab' : '')
+        .code(401)
+        .send({
+          error: central
+            ? 'Shared inferlab sign-in ended or access was refused.'
+            : desktop
+              ? 'Open inferAgent in the desktop app.'
+              : access.bearer
+                ? 'Enter your server authentication token.'
+                : 'Open inferAgent from the link in your terminal.',
+        });
     if (
       request.headers['sec-fetch-site'] === 'cross-site' &&
       !appCallback &&

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { AccountPreferences, AccountTheme } from '../../shared/account';
 import type { ModelsResponse } from '../../shared/models';
@@ -20,7 +21,8 @@ import {
 } from '../lib/desktop';
 import { savePreferences } from '../lib/preferences';
 import { localeRegion } from '../../shared/date-locale';
-import { communityLinks, legalLinks } from '../../shared/onboarding';
+import { navigate } from '../lib/navigation';
+import { OpenSourceNotices } from './open-source-notices';
 import {
   dateFormatFrom,
   formatCalendarDate,
@@ -380,7 +382,7 @@ export function GeneralPreferences({
               }
             />
           </div>
-          <p className="field-hint">Starts Nod in the background when you sign in.</p>
+          <p className="field-hint">Starts inferAgent in the background when you sign in.</p>
           {desktopRuntimeAvailable() && (
             <>
               <div className="account-preference-row">
@@ -400,31 +402,15 @@ export function GeneralPreferences({
           )}
         </section>
       )}
-      <section className="account-region account-links" aria-labelledby={`${id}-community`}>
-        <h3 id={`${id}-community`}>Community</h3>
-        <p className="field-hint">
-          Talk with other Nod users on{' '}
-          <a href={communityLinks.discord} target="_blank" rel="noreferrer">
-            Discord
-          </a>{' '}
-          or share ideas in the{' '}
-          <a href={communityLinks.forum} target="_blank" rel="noreferrer">
-            n8n Labs forum
-          </a>
-          .
-        </p>
+      <section className="account-region account-links">
+        <h3>Connections</h3>
+        <p>inferlab and inferCRM are managed through inferOS Gatekeepers.</p>
+        <Button variant="outline" onClick={() => navigate('/apps')}>
+          Manage connections
+        </Button>
       </section>
-      <section className="account-region account-links" aria-labelledby={`${id}-legal`}>
-        <h3 id={`${id}-legal`}>Legal</h3>
-        <p className="field-hint">
-          <a href={legalLinks.terms} target="_blank" rel="noreferrer">
-            Terms of Use
-          </a>
-          {' · '}
-          <a href={legalLinks.privacy} target="_blank" rel="noreferrer">
-            Privacy policy
-          </a>
-        </p>
+      <section className="account-region account-links">
+        <OpenSourceNotices />
       </section>
       {error && <Notice>{error}</Notice>}
     </>

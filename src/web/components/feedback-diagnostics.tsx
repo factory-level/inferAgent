@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { useId, useMemo, useState } from 'react';
 import { ChevronDown, Code, Download } from './icons';
 import type { FeedbackReport } from '../../shared/feedback';
@@ -336,7 +337,7 @@ export function FeedbackDiagnostics({
                       >
                         <strong>
                           {message.role === 'assistant'
-                            ? 'Nod'
+                            ? 'inferAgent'
                             : message.role === 'user'
                               ? 'You'
                               : label(message.role, 'Message')}

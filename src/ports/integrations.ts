@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { IntegrationService, IntegrationServiceInfo } from '../shared/integrations.ts';
 import type { Connection } from '../shared/contracts.ts';
 import type { ObservationBatch, ObservationQuery } from './proactivity.ts';
@@ -113,9 +114,9 @@ export class IntegrationCatalogAccessDenied extends Error {
   constructor(readonly code?: IntegrationCatalogAccessCode) {
     super(
       code === 'installation_enrollment_required'
-        ? 'This Nod installation needs enrollment for app access. Contact support if it remains blocked.'
+        ? 'This inferAgent installation needs enrollment for app access. Contact support if it remains blocked.'
         : code === 'installation_revoked'
-          ? 'App access for this Nod installation was revoked. Contact support to restore it.'
+          ? 'App access for this inferAgent installation was revoked. Contact support to restore it.'
           : code === 'browser_pairing_required'
             ? 'App access needs browser pairing. Complete the app connection in your browser, then try again.'
             : 'The app catalog could not authorize this request. Contact support if it persists.',

@@ -1,3 +1,4 @@
+// Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ApprovalState, MessageApproval } from '../../shared/contracts';
 import { errorMessage } from '../lib/api';
@@ -159,8 +160,8 @@ function UncertainNote({ app }: { app: string }) {
         May have run
       </p>
       <p>
-        {app || 'The app'} didn’t confirm it, and Nod won’t retry it. Check {app || 'the app'}{' '}
-        before trying again.
+        {app || 'The app'} didn’t confirm it, and inferAgent won’t retry it. Check{' '}
+        {app || 'the app'} before trying again.
       </p>
     </div>
   );
