@@ -1,5 +1,6 @@
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
-import { createHash, randomBytes } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 export interface InferlabAuth {
@@ -7,17 +8,47 @@ export interface InferlabAuth {
   spaceId: string;
 }
 
-const workChecks = new WeakMap<FastifyInstance, () => Promise<void>>();
+type WorkContext = { app: FastifyInstance; id: string };
+const workContext = new AsyncLocalStorage<WorkContext>();
+const turnContexts = new Map<string, WorkContext>();
+const configuredApps = new WeakSet<FastifyInstance>();
+const workChecks = new WeakMap<FastifyInstance, (id: string) => Promise<void>>();
+
+export function captureInferlabTurn(turnId: string): void {
+  const context = workContext.getStore();
+  if (context && configuredApps.has(context.app) && !context.id)
+    throw Object.assign(
+      new Error('Start work through shared inferlab sign-in; a runtime key is not a user session.'),
+      { statusCode: 401 },
+    );
+  if (context && !turnContexts.has(turnId)) turnContexts.set(turnId, context);
+}
+
+export function sameInferlabTurnAccess(first: string, second: string): boolean {
+  const a = turnContexts.get(first);
+  const b = turnContexts.get(second);
+  return a?.app === b?.app && a?.id === b?.id;
+}
+
+export function withInferlabTurn<T>(app: FastifyInstance, turnId: string, run: () => T): T {
+  const context = turnContexts.get(turnId);
+  return workContext.run(context?.app === app ? context : { app, id: '' }, run);
+}
+
+export async function assertInferlabTurnAccess(app: FastifyInstance): Promise<void> {
+  if (configuredApps.has(app)) await assertInferlabWorkAccess(app);
+}
 
 export async function assertInferlabWorkAccess(app: FastifyInstance): Promise<void> {
   const check = workChecks.get(app);
+  const context = workContext.getStore();
   if (!check) throw new Error('Shared inferlab sign-in is required for Gatekeeper tools.');
-  await check();
+  await check(context?.app === app ? context.id : '');
 }
 
 type Grant = {
   token: string;
-  refreshToken: string;
+  refreshToken?: string;
   expires: number;
   entering: boolean;
   lock?: Promise<boolean>;
@@ -35,7 +66,9 @@ export function registerInferlabAccess(
   app: FastifyInstance,
   config: InferlabAuth,
   nativeOrigin: string,
+  runtimeKey?: string,
 ) {
+  configuredApps.add(app);
   const cookie = `inferlab-nod-${new URL(nativeOrigin).port}`;
   const flowCookie = `${cookie}-flow`;
   const pending = new Map<string, { verifier: string; expires: number }>();
@@ -55,6 +88,7 @@ export function registerInferlabAccess(
     try {
       let response = await admission();
       if (response.status === 401) {
+        if (!grant.refreshToken) return false;
         const refreshed = await request('/auth/refresh', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -80,16 +114,69 @@ export function registerInferlabAccess(
       });
     return grant.lock;
   };
-  workChecks.set(app, async () => {
-    for (const [id, grant] of sessions) {
-      if (await admitted(grant)) return;
-      sessions.delete(id);
+  const forget = (id: string) => {
+    sessions.delete(id);
+    for (const [turnId, context] of turnContexts)
+      if (context.app === app && context.id === id) turnContexts.delete(turnId);
+  };
+  workChecks.set(app, async (id) => {
+    const grant = sessions.get(id);
+    if (grant && (await admitted(grant))) return;
+    forget(id);
+    throw new Error(
+      'The initiating inferlab session expired or was revoked. Start new work after signing in.',
+    );
+  });
+  app.addHook('onRequest', (req, _reply, done) => {
+    const handoff = req.headers['x-inferlab-work-token'];
+    if (handoff !== undefined) {
+      const supplied = Buffer.from(req.headers.authorization ?? '');
+      const expected = Buffer.from(`Bearer ${runtimeKey ?? ''}`);
+      if (
+        !runtimeKey ||
+        supplied.length !== expected.length ||
+        !timingSafeEqual(supplied, expected) ||
+        typeof handoff !== 'string' ||
+        !handoff ||
+        handoff.length > 16384
+      )
+        return done(
+          Object.assign(new Error('The native work handoff was refused.'), { statusCode: 401 }),
+        );
+      const id = hash(`handoff:${handoff}`);
+      workContext.run({ app, id }, () => {
+        void (async () => {
+          for (const [key, value] of sessions) if (value.expires < Date.now()) forget(key);
+          let grant = sessions.get(id);
+          if (!grant) {
+            if (sessions.size >= 1000)
+              throw Object.assign(new Error('Sign-in capacity reached.'), { statusCode: 503 });
+            grant = { token: handoff, expires: Date.now() + 900000, entering: false };
+            sessions.set(id, grant);
+          }
+          if (!(await admitted(grant))) {
+            forget(id);
+            throw Object.assign(new Error('The initiating work session was refused.'), {
+              statusCode: 401,
+            });
+          }
+        })().then(
+          () => done(),
+          (error: Error) => done(error),
+        );
+      });
+      return;
     }
-    throw new Error('inferAgent access expired or was revoked. Return to inferlab to sign in.');
+    const id = cookieValue(req, cookie);
+    workContext.run({ app, id: id ? hash(id) : '' }, done);
+  });
+  app.addHook('onClose', async () => {
+    for (const id of sessions.keys()) forget(id);
+    workChecks.delete(app);
   });
   app.get('/auth/inferlab', async (_request, reply) => {
     for (const [key, value] of pending) if (value.expires < Date.now()) pending.delete(key);
-    for (const [key, value] of sessions) if (value.expires < Date.now()) sessions.delete(key);
+    for (const [key, value] of sessions) if (value.expires < Date.now()) forget(key);
     if (pending.size >= 1000 || sessions.size >= 1000)
       return reply.code(503).send('Sign-in capacity reached.');
     const state = opaque();
@@ -150,7 +237,7 @@ export function registerInferlabAccess(
       if (!(await admitted(grant)))
         return reply.code(403).send('inferAgent access is not granted in this Space.');
       const previous = cookieValue(req, cookie);
-      if (previous) sessions.delete(hash(previous));
+      if (previous) forget(hash(previous));
       const id = opaque();
       sessions.set(hash(id), grant);
       reply.header('set-cookie', [
@@ -185,7 +272,7 @@ export function registerInferlabAccess(
         grant.entering = false;
         if (await admitted(grant)) return;
       }
-      if (id) sessions.delete(hash(id));
+      if (id) forget(hash(id));
       return reply.redirect('/auth/inferlab');
     }
   });
@@ -194,7 +281,7 @@ export function registerInferlabAccess(
     const grant = id ? sessions.get(hash(id)) : undefined;
     if (!grant) return false;
     if (await admitted(grant)) return true;
-    sessions.delete(hash(id!));
+    forget(hash(id!));
     return false;
   };
 }

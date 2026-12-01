@@ -17,6 +17,7 @@ const configSchema = z.object({
   userId: z.string().min(1),
   workspaceId: z.string().regex(/^[0-9a-f]{64}$/),
   gadgetId: z.number().int().nonnegative(),
+  spaceId: z.uuid().optional(),
 });
 
 interface Bridge extends RpcTarget {
@@ -45,6 +46,8 @@ export function createInferosGatekeeper(
 ): GatekeeperTools | undefined {
   if (!raw) return undefined;
   const config = configSchema.parse(JSON.parse(raw));
+  const managementUrl = new URL(`/workspace/${config.workspaceId}`, config.origin);
+  if (config.spaceId) managementUrl.searchParams.set('space', config.spaceId);
   async function use<T>(operation: (bridge: RpcStub<Bridge>) => Promise<T>, signal?: AbortSignal) {
     const abort = AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
     abort.throwIfAborted();
@@ -68,7 +71,7 @@ export function createInferosGatekeeper(
     }
   }
   return {
-    managementUrl: config.origin,
+    managementUrl: managementUrl.href,
     async servers(signal) {
       return Promise.all(
         ['inferlab', 'infercrm'].map(async (connection) => {

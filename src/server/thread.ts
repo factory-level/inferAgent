@@ -1,3 +1,4 @@
+import { captureInferlabTurn, sameInferlabTurnAccess } from './inferlab-auth.ts';
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import {
   mapFrame,
@@ -742,6 +743,7 @@ export async function enqueueTurn(prompt: string, options: EnqueueTurnOptions) {
           options.sourceId,
         ])
       ).rows[0].id as string;
+    captureInferlabTurn(id);
     await sendDrain(client, thread.id, options.startAfter);
     return id;
   };
@@ -1054,6 +1056,7 @@ export async function submitUserMessage(
         startAfter,
       ],
     );
+    captureInferlabTurn(turnId);
     if (taskTarget) await taskTarget.record(turnId);
     if (live) {
       await confirmAction?.close(client, sessionId, turnId);
@@ -1776,16 +1779,17 @@ async function failTurn(
   if (!turn.owner_started && !turn.work) return true;
   if (error === interrupted && turn.handed_off) return true;
   const work = turn.owner_started && !turn.task_id ? undefined : (turn.work ?? undefined);
-  const presented = modelFailure
-    ? undefined
-    : await present?.(
-        turn.thread_id,
-        error === interrupted
-          ? { kind: 'interrupted', outsideAction: turn.outside_action, ...(work ? { work } : {}) }
-          : { kind: 'failed', error, ...(next ? { next } : {}), ...(work ? { work } : {}) },
-        undefined,
-        turnId,
-      ).catch(() => undefined);
+  const presented =
+    modelFailure || error === interrupted
+      ? undefined
+      : await present?.(
+          turn.thread_id,
+          error === interrupted
+            ? { kind: 'interrupted', outsideAction: turn.outside_action, ...(work ? { work } : {}) }
+            : { kind: 'failed', error, ...(next ? { next } : {}), ...(work ? { work } : {}) },
+          undefined,
+          turnId,
+        ).catch(() => undefined);
   const body =
     typeof presented === 'string' && presented.trim()
       ? presented
@@ -1944,7 +1948,11 @@ async function takeQueuedMessages(turnId: string, sessionId: string, channel: st
     if (!rows.some((row) => row.id === turnId && row.status === 'running')) throw turnStopped();
     const queued = rows.filter((row) => row.status === 'queued');
     const end = queued.findIndex(
-      (row) => !['user', 'task'].includes(row.source) || row.channel !== channel || !row.message_id,
+      (row) =>
+        !['user', 'task'].includes(row.source) ||
+        row.channel !== channel ||
+        !row.message_id ||
+        !sameInferlabTurnAccess(turnId, row.id),
     );
     const taken = end < 0 ? queued : queued.slice(0, end);
     if (!taken.length) return [];

@@ -277,6 +277,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 export function createAgentRuntime(dependencies: {
+  checkAccess?(): Promise<void>;
   agent: Agent;
   computer: Computer;
   workspace: Workspace;
@@ -440,6 +441,7 @@ export function createAgentRuntime(dependencies: {
       presentation?: Presentation,
       handoff?: boolean,
     ): Promise<ReplyDelivery> => {
+      await dependencies.checkAccess?.();
       signal.throwIfAborted();
       const trimmed = stripToolMarkup(text);
       const visual = presentation ? JSON.stringify(presentation) : '';
@@ -636,6 +638,7 @@ export function createAgentRuntime(dependencies: {
     ): Promise<AgentToolResult> => {
       const label = name.replaceAll('_', ' ');
       const pending = (async () => {
+        await dependencies.checkAccess?.();
         assertActive();
         const revision = requestRevision;
         if (context.proactivity) {
@@ -735,7 +738,14 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           await context.emit('tool_start', label, event({ command }));
           assertActive();
-          const output = await untilAborted(nestedCalls.run(nested, execute), signal);
+          const output = await untilAborted(
+            nestedCalls.run(nested, async () => {
+              await dependencies.checkAccess?.();
+              return execute();
+            }),
+            signal,
+          );
+          await dependencies.checkAccess?.();
           signal.throwIfAborted();
           if (name === 'computer') learnComputerApps(params, output);
           if (
@@ -858,6 +868,19 @@ export function createAgentRuntime(dependencies: {
       void pending.finally(() => activeToolCalls.delete(pending)).catch(() => {});
       return pending;
     };
+    let accessCheckPending = false;
+    const accessTimer = dependencies.checkAccess
+      ? setInterval(() => {
+          if (accessCheckPending || stopped) return;
+          accessCheckPending = true;
+          void dependencies.checkAccess!()
+            .catch((error: unknown) => lifecycle.abort(error))
+            .finally(() => {
+              accessCheckPending = false;
+            });
+        }, 1000)
+      : undefined;
+    accessTimer?.unref();
     try {
       signal.throwIfAborted();
       const screenSources = () =>
@@ -958,6 +981,7 @@ export function createAgentRuntime(dependencies: {
             async () => {
               if (!admitted) return run();
               await admitted.gate.admit(false);
+              await dependencies.checkAccess?.();
               assertActive();
               const input = params as { command?: unknown; timeout?: unknown };
               if (
@@ -1312,6 +1336,7 @@ export function createAgentRuntime(dependencies: {
           });
           children.add(child);
           assertActive();
+          await dependencies.checkAccess?.();
           await child.prompt(
             `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
             [],
@@ -1678,6 +1703,7 @@ export function createAgentRuntime(dependencies: {
             prompt: context.audioCaption ?? context.prompt,
           }
         : requestContext;
+      await dependencies.checkAccess?.();
       await session!.prompt(
         audio
           ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
@@ -1686,6 +1712,7 @@ export function createAgentRuntime(dependencies: {
         audio,
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
       );
+      await dependencies.checkAccess?.();
       await pendingReplies;
       await pausePromise;
       if (deferredPause && !stopped) {
@@ -1752,6 +1779,7 @@ export function createAgentRuntime(dependencies: {
         ...(handoffBrowserId ? { handoffBrowserId } : {}),
       };
     } finally {
+      clearInterval(accessTimer);
       stopped = true;
       completeStream();
       signal.removeEventListener('abort', abort);
