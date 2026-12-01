@@ -114,3 +114,14 @@ test('stopped work cannot open a Gatekeeper session', async () => {
   await assert.rejects(tools.servers(controller.signal));
   assert.equal(state.opened, 0);
 });
+
+test('Gatekeeper management preserves the bound central Space and native workspace', () => {
+  const spaceId = '00000000-0000-4000-8000-00000000c200';
+  const tools = createInferosGatekeeper(JSON.stringify({ ...config, spaceId }));
+  assert.equal(
+    tools?.managementUrl,
+    `${config.origin}/workspace/${config.workspaceId}?space=${spaceId}`,
+  );
+  assert.equal(tools?.managementUrl.includes(config.token), false);
+  assert.throws(() => createInferosGatekeeper(JSON.stringify({ ...config, spaceId: 'foreign' })));
+});

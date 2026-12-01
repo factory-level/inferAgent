@@ -3973,3 +3973,60 @@ test('delegated tool failure limits do not stop the parent or carry into another
   assert.equal(children, 2);
   assert.equal(result.result.status, 'succeeded');
 });
+
+test('revocation during model completion prevents publishing its reply', async () => {
+  let allowed = true;
+  const published: string[] = [];
+  await assert.rejects(
+    fixture(
+      async (_tools, emit) => {
+        allowed = false;
+        emit({ type: 'message_start' });
+        emit({ type: 'text_delta', text: 'Synthetic result after revocation.' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      {
+        reply: async (text) => {
+          published.push(text);
+        },
+      },
+      {
+        checkAccess: async () => {
+          if (!allowed) throw new Error('Initiating session revoked');
+        },
+      },
+    ),
+    /revoked/,
+  );
+  assert.deepEqual(published, []);
+});
+
+test('revocation while a workspace action waits prevents executing it', async () => {
+  let allowed = true;
+  let ran = false;
+  await assert.rejects(
+    fixture(
+      async (_tools, _emit, options) => {
+        await options.runTool('bash', { command: 'synthetic-noop' }, async () => {
+          ran = true;
+          return { content: [{ type: 'text', text: 'unexpected' }] };
+        });
+      },
+      {
+        emit: async (type) => {
+          if (type === 'tool_start') {
+            await delay(1);
+            allowed = false;
+          }
+        },
+      },
+      {
+        checkAccess: async () => {
+          if (!allowed) throw new Error('Initiating session revoked');
+        },
+      },
+    ),
+    /revoked/,
+  );
+  assert.equal(ran, false);
+});

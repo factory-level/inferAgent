@@ -44,7 +44,12 @@ export function registerLocalAccess(
 ) {
   const central =
     access.inferlab && access.origin
-      ? registerInferlabAccess(app, access.inferlab, access.origin)
+      ? registerInferlabAccess(
+          app,
+          access.inferlab,
+          access.origin,
+          access.bearer ? access.key : undefined,
+        )
       : undefined;
   const desktop = access.desktop === true;
   const origin = access.origin ? new URL(access.origin) : undefined;

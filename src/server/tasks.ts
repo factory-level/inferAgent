@@ -176,6 +176,7 @@ export function createTasks(options: {
   refresh?: () => void;
   clearBrowser?: (id: string) => Promise<void>;
   validateModel?: (choice: ModelSelection) => ModelSelection;
+  checkWakeAccess?: (turnId: string) => Promise<void>;
   evaluateWakeCheck?: (
     threadId: string,
     taskId: string,
@@ -205,7 +206,11 @@ export function createTasks(options: {
          )
          SELECT t.id,t.title,t.done_when,t.now_text,t.result,t.state,t.waiting_for,t.next_check,
            t.message_id,t.steps,t.step_index,t.revision,t.applied_revision,
-           t.created_at,t.updated_at,t.closed_at,COALESCE((SELECT r.status FROM turns r WHERE r.owner_id=t.owner_id AND r.session_id=t.session_id AND r.status='running'),u.status) AS turn_status,
+           t.created_at,t.updated_at,t.closed_at,COALESCE(
+             (SELECT r.status FROM turns r WHERE r.owner_id=t.owner_id AND r.session_id=t.session_id AND r.status='running'),
+             (SELECT CASE WHEN latest.status='failed' THEN latest.status END FROM turns latest
+               WHERE t.session_id=t.id AND latest.owner_id=t.owner_id AND latest.session_id=t.session_id
+               ORDER BY latest.created_at DESC,latest.id DESC LIMIT 1),u.status) AS turn_status,
            EXISTS(SELECT 1 FROM turns n WHERE n.owner_id=u.owner_id AND n.thread_id=u.thread_id
              AND n.session_id=u.session_id AND n.parent_turn_id=u.id) AS answered,
            COALESCE(${activeHandoffSql},false) AS handoff,
@@ -789,6 +794,7 @@ export function createTasks(options: {
       let outcome: { changed: boolean; baseline?: string; summary?: string };
       let failedReason: string | undefined;
       try {
+        await options.checkWakeAccess?.(row.turn_id);
         outcome = await options.evaluateWakeCheck!(threadId, row.id, parsedCheck);
       } catch (error) {
         logFailure('task_wake_check_failed', error, { threadId, taskId: row.id });

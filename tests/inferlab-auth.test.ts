@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 import Fastify from 'fastify';
-import { assertInferlabWorkAccess } from '../src/server/inferlab-auth.ts';
+import {
+  assertInferlabWorkAccess,
+  assertInferlabTurnAccess,
+  captureInferlabTurn,
+  sameInferlabTurnAccess,
+  withInferlabTurn,
+} from '../src/server/inferlab-auth.ts';
 import { registerLocalAccess } from '../src/server/access.ts';
 
 const nativeOrigin = 'http://127.0.0.1:4310';
@@ -15,6 +21,7 @@ const spaceId = '00000000-0000-4000-8000-000000000011';
 function fixture(t: TestContext) {
   const state = {
     allowed: true,
+    revokedTokens: new Set<string>(),
     outage: false,
     expired: false,
     exchanges: 0,
@@ -40,7 +47,10 @@ function fixture(t: TestContext) {
         createHash('sha256').update(body.codeVerifier).digest('base64url'),
         state.challenge,
       );
-      return Response.json({ token: access, refreshToken: refresh });
+      return Response.json({
+        token: state.exchanges === 1 ? access : `${access}-session-${state.exchanges}`,
+        refreshToken: refresh,
+      });
     }
     if (url.pathname === '/auth/refresh') {
       state.refreshes++;
@@ -60,11 +70,16 @@ function fixture(t: TestContext) {
     const headers = new Headers(init?.headers);
     assert.equal(headers.get('x-workspace-id'), spaceId);
     const token = headers.get('authorization');
-    assert.ok(token === `Bearer ${access}` || token === `Bearer ${access}-rotated`);
+    assert.ok(token?.startsWith(`Bearer ${access}`));
     return Response.json(
       { admitted: state.allowed },
       {
-        status: !state.allowed ? 403 : state.expired && token === `Bearer ${access}` ? 401 : 200,
+        status:
+          !state.allowed || state.revokedTokens.has(token!)
+            ? 403
+            : state.expired && token === `Bearer ${access}`
+              ? 401
+              : 200,
       },
     );
   });
@@ -76,6 +91,11 @@ function fixture(t: TestContext) {
     inferlab: { origin: centralOrigin, spaceId },
   });
   app.get('/api/state', () => ({ synthetic: true }));
+  app.get<{ Params: { id: string } }>('/api/bind/:id', async (request) => {
+    await assertInferlabWorkAccess(app);
+    captureInferlabTurn(request.params.id);
+    return { bound: true };
+  });
   app.post('/api/action', () => ({ performed: true }));
   app.get('/api/privacy', () => ({ synthetic: true }));
   app.post('/api/webhooks/composio', () => ({ performed: true }));
@@ -247,13 +267,85 @@ test('concurrent expired-token requests share one refresh and use the rotated ac
   assert.equal(f.state.refreshes, 1);
 });
 
-test('Gatekeeper work requires a live native owner session and rechecks central admission', async (t) => {
+test('Gatekeeper work remains bound to its initiating session across another sign-in', async (t) => {
   const f = fixture(t);
   await assert.rejects(assertInferlabWorkAccess(f.app), /expired|revoked/);
+  const first = await f.login();
+  assert.equal((await f.request('/api/bind/first', { cookie: first.cookie })).statusCode, 200);
+  await withInferlabTurn(f.app, 'first', () => assertInferlabWorkAccess(f.app));
+  const second = await f.login();
+  assert.equal((await f.request('/api/bind/second', { cookie: second.cookie })).statusCode, 200);
+  assert.equal(sameInferlabTurnAccess('first', 'second'), false);
+  f.state.revokedTokens.add(`Bearer ${access}`);
+  await assert.rejects(
+    withInferlabTurn(f.app, 'first', () => assertInferlabWorkAccess(f.app)),
+    /expired|revoked/,
+  );
+  await withInferlabTurn(f.app, 'second', () => assertInferlabWorkAccess(f.app));
+  await assert.rejects(
+    withInferlabTurn(f.app, 'unknown-restored-turn', () => assertInferlabWorkAccess(f.app)),
+    /expired|revoked/,
+  );
+  f.state.revokedTokens.clear();
+  await assert.rejects(
+    withInferlabTurn(f.app, 'first', () => assertInferlabWorkAccess(f.app)),
+    /expired|revoked/,
+  );
+});
+
+test('a child task inherits the current turn session and cannot borrow a newer one', async (t) => {
+  const f = fixture(t);
+  const first = await f.login();
+  assert.equal((await f.request('/api/bind/parent', { cookie: first.cookie })).statusCode, 200);
+  withInferlabTurn(f.app, 'parent', () => captureInferlabTurn('child'));
+  assert.equal(sameInferlabTurnAccess('parent', 'child'), true);
   await f.login();
-  await assertInferlabWorkAccess(f.app);
-  f.state.allowed = false;
-  await assert.rejects(assertInferlabWorkAccess(f.app), /expired|revoked/);
-  f.state.allowed = true;
-  await assert.rejects(assertInferlabWorkAccess(f.app), /expired|revoked/);
+  f.state.revokedTokens.add(`Bearer ${access}`);
+  await assert.rejects(
+    withInferlabTurn(f.app, 'child', () => assertInferlabWorkAccess(f.app)),
+    /expired|revoked/,
+  );
+});
+
+test('a configured app cannot lose its work fence when it closes', async (t) => {
+  const f = fixture(t);
+  const { cookie } = await f.login();
+  await f.request('/api/bind/closing', { cookie });
+  await f.app.close();
+  await assert.rejects(
+    withInferlabTurn(f.app, 'closing', () => assertInferlabTurnAccess(f.app)),
+    /sign-in/,
+  );
+});
+
+test('server handoff binds work to its exact session and requires the runtime credential', async (t) => {
+  const { app, state, request, login } = fixture(t);
+  const browser = await login();
+  const headers = { authorization: `Bearer ${key}`, 'x-inferlab-work-token': `${access}-work` };
+  assert.equal((await request('/api/bind/handoff', headers)).statusCode, 200);
+  await withInferlabTurn(app, 'handoff', () => assertInferlabWorkAccess(app));
+  assert.equal(
+    (await request('/api/bind/forged', { 'x-inferlab-work-token': `${access}-work` })).statusCode,
+    401,
+  );
+  state.revokedTokens.add(`Bearer ${access}-work`);
+  await assert.rejects(withInferlabTurn(app, 'handoff', () => assertInferlabWorkAccess(app)));
+  assert.equal((await request('/api/bind/revoked', headers)).statusCode, 401);
+  assert.equal((await request('/api/state', { cookie: browser.cookie })).statusCode, 200);
+});
+
+test('expired work handoffs never refresh or borrow a browser session', async (t) => {
+  const { state, request, login } = fixture(t);
+  await login();
+  state.expired = true;
+  assert.equal(
+    (
+      await request('/api/bind/expired', {
+        authorization: `Bearer ${key}`,
+        'x-inferlab-work-token': access,
+      })
+    ).statusCode,
+    401,
+  );
+  assert.equal(state.refreshes, 0);
 });

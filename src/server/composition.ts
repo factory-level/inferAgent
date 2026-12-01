@@ -2,7 +2,11 @@
 import { createGatekeeperExecution } from './gatekeeper-execution.ts';
 import { createInferosGatekeeper } from '../providers/inferos/gatekeeper.ts';
 import type { GatekeeperTools } from '../ports/gatekeeper.ts';
-import { assertInferlabWorkAccess } from './inferlab-auth.ts';
+import {
+  assertInferlabWorkAccess,
+  assertInferlabTurnAccess,
+  withInferlabTurn,
+} from './inferlab-auth.ts';
 import { transaction } from './transaction.ts';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -946,6 +950,7 @@ async function initializeApplication(
   const analyzeImages =
     adapters.imageCurator && createImageAnalysis(ledger.curator(adapters.imageCurator));
   const runtime = createAgentRuntime({
+    checkAccess: () => assertInferlabTurnAccess(app),
     agent: ledger.agent(adapters.agent),
     withExecution: ledger.withExecution,
     prepareMemory: (context, execution, canContinue) =>
@@ -1200,6 +1205,7 @@ async function initializeApplication(
     analytics: captureAnalytics,
     refresh,
     clearBrowser: (id) => adapters.computer.clear(id),
+    checkWakeAccess: (turnId) => withInferlabTurn(app, turnId, () => assertInferlabTurnAccess(app)),
     evaluateWakeCheck: async (threadId, taskId, check) => {
       if (check.kind === 'file_exists') {
         const taskRoot = resolve(dataRoot, 'workspaces', threadId, 'tasks', taskId);
@@ -1603,6 +1609,7 @@ async function initializeApplication(
   );
   const approvals = await createApprovals(
     async (action, args, provenance) => {
+      await withInferlabTurn(app, provenance.turnId, () => assertInferlabTurnAccess(app));
       if (
         action !== 'NOD_read_source' &&
         (
@@ -2526,9 +2533,11 @@ async function initializeApplication(
                 ?.catch((error) => logFailure('proactivity_wake', error));
             });
         const traces = adapters.traces;
-        return traces
-          ? traces.captureTurn(turnId, () => traces.withTurn({ turnId, sessionId }, observe))
-          : observe();
+        return withInferlabTurn(app, turnId, () =>
+          traces
+            ? traces.captureTurn(turnId, () => traces.withTurn({ turnId, sessionId }, observe))
+            : observe(),
+        );
       },
       consumers,
       artifacts,
@@ -2666,6 +2675,7 @@ async function initializeApplication(
         );
       },
       startTurn: async (turn) => {
+        await assertInferlabTurnAccess(app);
         const origin = await turnOrigin(turn.turnId);
         if (origin?.source === 'schedule')
           validateScheduledInstructions(origin.scheduleInstruction);

@@ -919,6 +919,119 @@ test(
       let firstUserTurnId = '';
       const firstClientMessageId = randomUUID();
 
+      await t.test('a task shows a resumed turn refusal before task inheritance', async (t) => {
+        const id = randomUUID();
+        const first = randomUUID();
+        const denied = randomUUID();
+        const foreign = randomUUID();
+        const unrelated = randomUUID();
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,created_at) VALUES($1,$2,$3,$4,'task','Synthetic task','succeeded',true,now()-interval '1 minute')",
+          [first, ownerId, threadId, id],
+        );
+        await db.pool.query(
+          "INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text) VALUES($1,$2,$3,$1,'Synthetic refused task','Checked','Waiting')",
+          [id, ownerId, first],
+        );
+        t.after(async () => {
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [id]);
+          await db.pool.query('DELETE FROM turns WHERE id=ANY($1::uuid[])', [
+            [first, denied, foreign, unrelated],
+          ]);
+        });
+        const view = async () => (await tasks.read()).find((task) => task.id === id);
+        assert.equal((await view())?.status, 'needs_you');
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,parent_turn_id,source,prompt,status,error,background,created_at) VALUES($1,$2,$3,$4,$5,'resume','Synthetic check','failed','Synthetic admission refused',true,now())",
+          [denied, ownerId, threadId, id, first],
+        );
+        assert.equal((await view())?.status, 'failed');
+        assert.equal(
+          (await db.pool.query('SELECT task_id FROM turns WHERE id=$1', [denied])).rows[0].task_id,
+          null,
+        );
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,created_at) VALUES($1,'synthetic-foreign-owner',$2,$3,'resume','Foreign check','succeeded',true,now()+interval '1 minute')",
+          [foreign, threadId, id],
+        );
+        assert.equal((await view())?.status, 'failed');
+        await db.pool.query('UPDATE tasks SET session_id=$2 WHERE id=$1', [id, threadId]);
+        await db.pool.query('UPDATE turns SET session_id=$2 WHERE id=$1', [first, threadId]);
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background) VALUES($1,$2,$3,$3,'user','Unrelated foreground request','failed',false)",
+          [unrelated, ownerId, threadId],
+        );
+        assert.equal((await view())?.status, 'needs_you');
+      });
+
+      await t.test(
+        'saved wake checks authorize their latest turn before reading a source',
+        async (t) => {
+          for (const kind of ['file_exists', 'url_change'] as const) {
+            const id = randomUUID();
+            const turnId = randomUUID();
+            let admitted = false;
+            let reads = 0;
+            const checked: string[] = [];
+            const guarded = createTasks({
+              pool: db.pool,
+              ownerId,
+              checkWakeAccess: async (origin) => {
+                checked.push(origin);
+                if (!admitted) throw new Error('Synthetic initiating session revoked.');
+              },
+              evaluateWakeCheck: async (_threadId, taskId, check) => {
+                assert.equal(taskId, id);
+                assert.equal(check.kind, kind);
+                reads++;
+                return { changed: false, baseline: 'synthetic' };
+              },
+            });
+            await db.pool.query(
+              "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,finished_at) VALUES($1,$2,$3,$4,'task','Synthetic wake check','succeeded',true,now(),now())",
+              [turnId, ownerId, threadId, id],
+            );
+            await db.pool.query(
+              "INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text,next_check,wake_check) VALUES($1,$2,$3,$1,'Synthetic wake check','Checked','Waiting',date_trunc('milliseconds',now())-interval '1 minute',$4)",
+              [
+                id,
+                ownerId,
+                turnId,
+                JSON.stringify({
+                  kind,
+                  target:
+                    kind === 'file_exists' ? 'synthetic.txt' : 'https://example.com/synthetic',
+                }),
+              ],
+            );
+            t.after(async () => {
+              await db.pool.query('DELETE FROM tasks WHERE id=$1', [id]);
+              await db.pool.query('DELETE FROM turns WHERE id=$1', [turnId]);
+            });
+            await guarded.resumeDue(threadId);
+            assert.deepEqual(checked, [turnId]);
+            assert.equal(reads, 0);
+            const failed = (
+              await db.pool.query('SELECT wake_check,next_check FROM tasks WHERE id=$1', [id])
+            ).rows[0];
+            assert.equal(failed.wake_check.failures, 1);
+            assert.ok(failed.next_check.getTime() > Date.now());
+            admitted = true;
+            await db.pool.query(
+              "UPDATE tasks SET next_check=date_trunc('milliseconds',now())-interval '1 minute' WHERE id=$1",
+              [id],
+            );
+            await guarded.resumeDue(threadId);
+            assert.deepEqual(checked, [turnId, turnId]);
+            assert.equal(reads, 1);
+            const passed = (await db.pool.query('SELECT wake_check FROM tasks WHERE id=$1', [id]))
+              .rows[0];
+            assert.equal(passed.wake_check.baseline, 'synthetic');
+            assert.equal(passed.wake_check.failures, undefined);
+          }
+        },
+      );
+
       await t.test('web message limits apply after access and only to text and audio', async () => {
         const isolated = await createApp();
         const textAttempt = () =>
@@ -2212,11 +2325,7 @@ test(
             assert.equal(Boolean(ran(id)), false);
           }
           assert.equal(ran(firstUserTurnId)?.firstConversationTurn, true);
-          const outside = presented.map(
-            (input) => (input as { outsideAction?: boolean }).outsideAction,
-          );
-          assert.equal(outside.filter((value) => value === true).length, 1);
-          assert.ok(outside.filter((value) => value === false).length >= 2);
+          assert.deepEqual(presented, []);
           const interruptedReplies = async (id: string) =>
             (
               await db.pool.query(
@@ -2224,15 +2333,21 @@ test(
                 [id],
               )
             ).rows;
-          assert.deepEqual(await interruptedReplies(foreground), [
-            { text: interruptedText, thread_id: threadId },
-          ]);
-          assert.deepEqual(await interruptedReplies(background), [
-            { text: interruptedText, thread_id: threadId },
-          ]);
-          assert.deepEqual(await interruptedReplies(taskTurn), [
-            { text: interruptedText, thread_id: threadId },
-          ]);
+          for (const id of [foreground, background, taskTurn]) {
+            const replies = await interruptedReplies(id);
+            assert.equal(replies.length, 1);
+            assert.equal(replies[0].thread_id, threadId);
+            assert.match(replies[0].text, /^I was interrupted before I finished/);
+            if (id === foreground) {
+              assert.match(
+                replies[0].text,
+                /Something I started outside inferAgent may not have finished/,
+              );
+              assert.doesNotMatch(replies[0].text, /Nothing was sent/);
+            } else {
+              assert.match(replies[0].text, /Nothing was sent, submitted or deleted/);
+            }
+          }
           assert.equal(
             (
               await db.pool.query(

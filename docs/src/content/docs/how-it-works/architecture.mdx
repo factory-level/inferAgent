@@ -37,6 +37,12 @@ flowchart TD
 
 Messages and schedule fires become turns in PostgreSQL with a `thread-drain` job. App events and source checks feed one observer through a saved source queue. The worker picks up the job and asks the runtime to run a turn. The runtime opens a Pi agent session, and Pi calls tools that act in the workspace, the browser and your connected apps.
 
+After a restart, a turn left running becomes interrupted instead of being retried. Its notice comes directly from the recorded interruption and action state, without a model call. If an outside action may have started, the notice asks you to check its outcome before continuing.
+
+In the InferLab local fork, saved task wake checks also check the initiating turn's shared sign-in before reading a file or URL. A revoked session or one lost during restart cannot borrow a newer sign-in. The existing wake-check failure policy records the refusal and backs off before surfacing repeated failures; no source read runs while admission fails.
+
+A task whose latest resumed turn fails admission shows as failed even when that turn never reached task inheritance. Its saved task and refusal remain available after restart.
+
 The web client reads saved chat state after a server update. A new update during a read queues one more read. It does not cancel the active read, so frequent updates cannot keep saved replies or approval cards from appearing. A read stops after 15 seconds and shows a timeout error. A queued read can then run. A conversation reset or account change still blocks old replies.
 
 ## Main ideas
