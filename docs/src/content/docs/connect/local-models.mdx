@@ -171,3 +171,12 @@ If the server offers Ollama model details, Nod uses its capability list to filte
 - [Approvals and the trust check](/trust/approvals/)
 - [Spending](/use/spending/)
 - [Your data and privacy](/trust/privacy/)
+
+## InferLab local suite
+
+When launched by InferLab's local suite, Nod uses the host Claude Code and Codex subscriptions.
+You can select Claude or Codex without connecting a provider account in Nod. In this mode spoken
+turns are transcribed locally, answered by the selected host subscription, then voiced locally.
+The speech runtime prepares its local weights on first use. Hosted realtime is not available in
+local dev. Workspace processes can reach the suite model relay through the workspace's dedicated
+Unix socket without receiving the host login or access to host tools.

@@ -9930,3 +9930,31 @@ test('startup facts keep only structured bounded codes and do not call getters o
     undefined,
   );
 });
+
+test('suite model routing excludes stored-provider bootstrap inputs and refuses nonlocal endpoints', async () => {
+  const { modelEnvironment } = await import('../src/server/composition.ts');
+  const env = {
+    NODE_ENV: 'development',
+    INFERLAB_SUBSCRIPTION_URL: 'http://127.0.0.1:12345/v1',
+    INFERLAB_SUBSCRIPTION_TOKEN: 'fixture-local-gateway-authorization',
+    OPENAI_API_KEY: 'fixture-hosted-provider',
+    ANTHROPIC_API_KEY: 'fixture-hosted-provider',
+    LLM_MODEL: 'codex',
+  };
+  assert.deepEqual(modelEnvironment(env), {
+    provider: 'compatible',
+    model: 'codex',
+    credentials: {
+      compatible: {
+        type: 'endpoint',
+        url: env.INFERLAB_SUBSCRIPTION_URL,
+        key: env.INFERLAB_SUBSCRIPTION_TOKEN,
+      },
+    },
+  });
+  assert.throws(() => modelEnvironment({ ...env, NODE_ENV: 'production' }), /local subscription/);
+  assert.throws(
+    () => modelEnvironment({ ...env, INFERLAB_SUBSCRIPTION_URL: 'https://example.test/v1' }),
+    /local subscription/,
+  );
+});

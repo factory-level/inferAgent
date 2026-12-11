@@ -299,9 +299,30 @@ export interface ApplicationAdapters {
   };
 }
 
+function localSubscriptionEnvironment(env: Record<string, string | undefined>) {
+  const { INFERLAB_SUBSCRIPTION_URL: url, INFERLAB_SUBSCRIPTION_TOKEN: token } = env;
+  if (!url && !token) return null;
+  if (
+    env.NODE_ENV !== 'development' ||
+    !url ||
+    !/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(url) ||
+    !token ||
+    !/^[a-zA-Z0-9_-]{32,}$/.test(token)
+  )
+    throw new Error('Invalid local subscription gateway configuration.');
+  return { url, token };
+}
+
 export function modelEnvironment(
   env: Record<string, string | undefined>,
 ): NonNullable<Parameters<typeof createModelService>[0]['bootstrap']> {
+  const local = localSubscriptionEnvironment(env);
+  if (local)
+    return {
+      provider: 'compatible',
+      model: env.LLM_MODEL === 'codex' ? 'codex' : 'claude',
+      credentials: { compatible: { type: 'endpoint', url: local.url, key: local.token } },
+    };
   const provider = z.enum(modelProviders).parse(env.LLM_PROVIDER || 'openai');
   const endpoint =
     env.OPENAI_COMPATIBLE_BASE_URL && endpointAddress(env.OPENAI_COMPATIBLE_BASE_URL);
@@ -356,6 +377,7 @@ export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
   computer?: { ready(signal?: AbortSignal): Promise<void>; available(): boolean },
 ): ApplicationAdapters {
+  const subscription = localSubscriptionEnvironment(env);
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
   const model = bootstrap.model || agentModels[provider];
@@ -381,6 +403,7 @@ export function createDefaultAdapters(
     backend: createPiModelBackend(),
     origin: publicOrigin,
     bootstrap,
+    localSubscription: subscription !== null,
     changed: refresh,
   });
   const localSpeech = createLocalSpeechProvider({ cacheDir: join(dataRoot, 'speech') });
@@ -473,7 +496,7 @@ export function createDefaultAdapters(
   });
   const trustModel = z
     .enum(['selected', 'llm', 'decision'])
-    .parse(env.NOD_TRUST_MODEL ?? 'selected');
+    .parse(subscription ? 'selected' : (env.NOD_TRUST_MODEL ?? 'selected'));
   const decisionCatalog = createOpenRouterDecisionCatalog();
   const trustDecisions = createDecisionModel({
     reserve: (maximumUsd) => models.reserve(maximumUsd),
@@ -547,6 +570,7 @@ export function createDefaultAdapters(
     }),
     localSpeech,
     speechInputFormat: (voice) => {
+      if (subscription) return 'wav';
       const { connections, selection } = models.view();
       const selected = connections
         .find((connection) => connection.id === selection?.connectionId)
@@ -559,77 +583,95 @@ export function createDefaultAdapters(
         ? 'wav'
         : undefined;
     },
-    speech: {
-      ...openAISpeech,
-      get defaultVoice() {
-        return openRouterSpeech.configured
-          ? openRouterSpeech.defaultVoice
-          : openAISpeech.configured
-            ? openAISpeech.defaultVoice
-            : elevenLabsSpeech.configured
-              ? elevenLabsSpeech.defaultVoice
-              : localSpeech.defaultVoice;
-      },
-      get configured() {
-        return (
-          openRouterSpeech.configured ||
-          openAISpeech.configured ||
-          elevenLabsSpeech.configured ||
-          localSpeech.configured
-        );
-      },
-      get transcriptionConfigured() {
-        return (
-          openAISpeech.configured ||
-          openRouterTranscription.configured ||
-          elevenLabsSpeech.configured ||
-          localSpeech.transcriptionConfigured === true
-        );
-      },
-      get voices() {
-        return [
-          ...(elevenLabsSpeech.configured ? (elevenLabsSpeech.voices ?? []) : []),
-          ...(openRouterSpeech.configured ? (openRouterSpeech.voices ?? []) : []),
-          ...(openAISpeech.configured ? (openAISpeech.voices ?? []) : []),
-          ...(localSpeech.configured ? (localSpeech.voices ?? []) : []),
-        ];
-      },
-      refreshVoices: (signal, force) => elevenLabsSpeech.refreshVoices!(signal, force),
-      synthesize: (text, signal, report, options) => {
-        const selected = options?.voice?.startsWith('local:')
-          ? localSpeech
-          : options?.voice?.startsWith('elevenlabs-direct:')
-            ? elevenLabsSpeech
-            : options?.voice?.startsWith('openai:')
-              ? openAISpeech
-              : options?.voice
-                ? openRouterSpeech
-                : openRouterSpeech.configured
-                  ? openRouterSpeech
-                  : openAISpeech.configured
-                    ? openAISpeech
-                    : elevenLabsSpeech.configured
-                      ? elevenLabsSpeech
-                      : localSpeech;
-        return selected.synthesize(text, signal, report, options);
-      },
-      transcribe: async (audio, signal, report) => {
-        const voice = (await voicePreferences.get()).speechVoice;
-        const local = voice?.startsWith('local:');
-        signal?.throwIfAborted();
-        return local
-          ? localSpeech.transcribe!(audio, signal, report)
-          : voice?.startsWith('elevenlabs-direct:')
-            ? elevenLabsSpeech.transcribe!(audio, signal, report)
-            : openAISpeech.configured
-              ? openAISpeech.transcribe!(audio, signal, report)
-              : openRouterTranscription.configured
-                ? openRouterTranscription.transcribe(audio, signal, report)
+    speech: subscription
+      ? {
+          id: localSpeech.id,
+          configured: true,
+          transcriptionConfigured: true,
+          voices: localSpeech.voices,
+          defaultVoice: localSpeech.defaultVoice,
+          async synthesize(text, signal, report, opts) {
+            await localSpeech.prepare(signal);
+            return localSpeech.synthesize(text, signal, report, {
+              voice: opts?.voice?.startsWith('local:') ? opts.voice : localSpeech.defaultVoice,
+            });
+          },
+          async transcribe(audio, signal, report) {
+            await localSpeech.prepareTranscription(signal);
+            return localSpeech.transcribe!(audio, signal, report);
+          },
+        }
+      : {
+          ...openAISpeech,
+          get defaultVoice() {
+            return openRouterSpeech.configured
+              ? openRouterSpeech.defaultVoice
+              : openAISpeech.configured
+                ? openAISpeech.defaultVoice
                 : elevenLabsSpeech.configured
-                  ? elevenLabsSpeech.transcribe!(audio, signal, report)
-                  : localSpeech.transcribe!(audio, signal, report);
-      },
-    },
+                  ? elevenLabsSpeech.defaultVoice
+                  : localSpeech.defaultVoice;
+          },
+          get configured() {
+            return (
+              openRouterSpeech.configured ||
+              openAISpeech.configured ||
+              elevenLabsSpeech.configured ||
+              localSpeech.configured
+            );
+          },
+          get transcriptionConfigured() {
+            return (
+              openAISpeech.configured ||
+              openRouterTranscription.configured ||
+              elevenLabsSpeech.configured ||
+              localSpeech.transcriptionConfigured === true
+            );
+          },
+          get voices() {
+            return [
+              ...(elevenLabsSpeech.configured ? (elevenLabsSpeech.voices ?? []) : []),
+              ...(openRouterSpeech.configured ? (openRouterSpeech.voices ?? []) : []),
+              ...(openAISpeech.configured ? (openAISpeech.voices ?? []) : []),
+              ...(localSpeech.configured ? (localSpeech.voices ?? []) : []),
+            ];
+          },
+          refreshVoices: (signal, force) => elevenLabsSpeech.refreshVoices!(signal, force),
+          synthesize: (text, signal, report, options) => {
+            const selected = options?.voice?.startsWith('local:')
+              ? localSpeech
+              : options?.voice?.startsWith('elevenlabs-direct:')
+                ? elevenLabsSpeech
+                : options?.voice?.startsWith('openai:')
+                  ? openAISpeech
+                  : options?.voice
+                    ? openRouterSpeech
+                    : openRouterSpeech.configured
+                      ? openRouterSpeech
+                      : openAISpeech.configured
+                        ? openAISpeech
+                        : elevenLabsSpeech.configured
+                          ? elevenLabsSpeech
+                          : localSpeech;
+            return selected.synthesize(text, signal, report, options);
+          },
+          transcribe: async (audio, signal, report) => {
+            const voice = (await voicePreferences.get()).speechVoice;
+            const local = voice?.startsWith('local:');
+            signal?.throwIfAborted();
+            return local
+              ? localSpeech.transcribe!(audio, signal, report)
+              : voice?.startsWith('elevenlabs-direct:')
+                ? elevenLabsSpeech.transcribe!(audio, signal, report)
+                : openAISpeech.configured
+                  ? openAISpeech.transcribe!(audio, signal, report)
+                  : openRouterTranscription.configured
+                    ? openRouterTranscription.transcribe(audio, signal, report)
+                    : elevenLabsSpeech.configured
+                      ? elevenLabsSpeech.transcribe!(audio, signal, report)
+                      : localSpeech.transcribe!(audio, signal, report);
+          },
+        },
     integrations,
     integrationBrowser,
     keyStore,
