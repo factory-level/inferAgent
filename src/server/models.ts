@@ -54,7 +54,12 @@ import {
   defaultModel,
   memoryModels,
 } from '../shared/model-defaults.ts';
-import { createDatabaseModelStore, type ModelRecord, type ModelState } from './model-store.ts';
+import {
+  createDatabaseModelStore,
+  createLocalModelStore,
+  type ModelRecord,
+  type ModelState,
+} from './model-store.ts';
 import { analyticsModel, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 import type { SettingActor } from './analytics-settings.ts';
 import { logFailure } from './failure-log.ts';
@@ -332,13 +337,16 @@ export function createModelService(options: {
     credentials: Partial<Record<ModelProvider, ModelCredential>>;
   };
   changed?(): void;
+  localSubscription?: boolean;
 }) {
   const { backend } = options;
-  const store = createDatabaseModelStore({
-    database: options.database,
-    ownerId: options.ownerId,
-    keyStore: options.keyStore,
-  });
+  const store = options.localSubscription
+    ? createLocalModelStore(randomUUID())
+    : createDatabaseModelStore({
+        database: options.database,
+        ownerId: options.ownerId,
+        keyStore: options.keyStore,
+      });
   let analytics: CaptureAnalytics | undefined;
   let requestBudget: ModelAccess['reserve'];
   const reserve: NonNullable<ModelAccess['reserve']> = async (maximumUsd) => {
@@ -1135,6 +1143,8 @@ export function createModelService(options: {
     return result;
   }
   async function begin(provider: 'openai' | 'openrouter', connectionId?: string) {
+    if (options.localSubscription)
+      throw new ConnectionError('Local development uses the host subscriptions.');
     if (closed) throw new ConnectionError('Model connections have stopped.');
     await checkStorage();
     const saved = await store.read();
@@ -1519,6 +1529,8 @@ export function createModelService(options: {
         workspaceId?: string;
       } = {},
     ) {
+      if (options.localSubscription)
+        throw new ConnectionError('Local development uses the host subscriptions.');
       key = key.trim();
       const error = modelKeyError(provider, key);
       if (error) throw new ConnectionError(error);
@@ -1541,6 +1553,8 @@ export function createModelService(options: {
       });
     },
     async addEndpoint(address: string, key?: string) {
+      if (options.localSubscription)
+        throw new ConnectionError('Local development uses the host subscriptions.');
       const url = endpointAddress(address);
       if (!url)
         throw new ConnectionError('Enter a server address such as http://localhost:11434/v1.');
