@@ -39,3 +39,11 @@
 .dialog-content :where(h2, p) {
   margin: 0;
 }
+
+@media (max-width: 480px) {
+  .dialog-content {
+    padding: 16px;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+  }
+}

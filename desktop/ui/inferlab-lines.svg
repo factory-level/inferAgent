@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 100" preserveAspectRatio="none" fill="none">
+  <path d="M-5 8 C200 8 240 110 405 50 S615 8 805 90" stroke="#60a5fa" stroke-width="1.2"/>
+  <path d="M-5 11.5 C200 11.5 240 105 405 50 S615 11.5 805 86.6667" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 15 C200 15 240 100 405 50 S615 15 805 83.3333" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 18.5 C200 18.5 240 95 405 50 S615 18.5 805 80" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 22 C200 22 240 90 405 50 S615 22 805 76.6667" stroke="#60a5fa" stroke-width="1.2"/>
+  <path d="M-5 25.5 C200 25.5 240 85 405 50 S615 25.5 805 73.3333" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 29 C200 29 240 80 405 50 S615 29 805 70" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 32.5 C200 32.5 240 75 405 50 S615 32.5 805 66.6667" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 36 C200 36 240 70 405 50 S615 36 805 63.3333" stroke="#60a5fa" stroke-width="1.2"/>
+  <path d="M-5 39.5 C200 39.5 240 65 405 50 S615 39.5 805 60" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 43 C200 43 240 60 405 50 S615 43 805 56.6667" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 46.5 C200 46.5 240 55 405 50 S615 46.5 805 53.3333" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 50 C200 50 240 50 405 50 S615 50 805 50" stroke="#60a5fa" stroke-width="1.2"/>
+  <path d="M-5 53.5 C200 53.5 240 45 405 50 S615 53.5 805 46.6667" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 57 C200 57 240 40 405 50 S615 57 805 43.3333" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 60.5 C200 60.5 240 35 405 50 S615 60.5 805 40" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 64 C200 64 240 30 405 50 S615 64 805 36.6667" stroke="#60a5fa" stroke-width="1.2"/>
+  <path d="M-5 67.5 C200 67.5 240 25 405 50 S615 67.5 805 33.3333" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 71 C200 71 240 20 405 50 S615 71 805 30" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 74.5 C200 74.5 240 15 405 50 S615 74.5 805 26.6667" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 78 C200 78 240 10 405 50 S615 78 805 23.3333" stroke="#60a5fa" stroke-width="1.2"/>
+  <path d="M-5 81.5 C200 81.5 240 5 405 50 S615 81.5 805 20" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 85 C200 85 240 0 405 50 S615 85 805 16.6667" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 88.5 C200 88.5 240 -5 405 50 S615 88.5 805 13.3333" stroke="#2563eb" stroke-width="1.2"/>
+  <path d="M-5 92 C200 92 240 -10 405 50 S615 92 805 10" stroke="#60a5fa" stroke-width="1.2"/>
+</svg>

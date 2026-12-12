@@ -87,7 +87,13 @@ export function NodGlyph({
           )}
         </>
       )}
-      <image href="/inferlab-mark.svg" x="3" y="3" width="26" height="26" />
+      <image
+        href={window.location.protocol === 'file:' ? './favicon.svg' : '/inferlab-mark.svg'}
+        x="3"
+        y="3"
+        width="26"
+        height="26"
+      />
       <g
         className="ob-glyph-orbit"
         data-phase={phase}

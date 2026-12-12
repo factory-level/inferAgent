@@ -730,7 +730,7 @@ button.message-work:is(:hover, :focus-visible) {
   --message-background: var(--surface-subtle);
   flex: 0 1 auto;
   padding: 8px 16px;
-  border-radius: 22px;
+  border-radius: var(--chat-radius);
   background: var(--message-background);
   color: var(--foreground);
   overflow-x: auto;
@@ -899,7 +899,7 @@ button.message-work:is(:hover, :focus-visible) {
   max-width: min(82%, 640px);
   margin: 0;
   padding: 8px 16px;
-  border-radius: 22px;
+  border-radius: var(--chat-radius);
   background: var(--surface-subtle);
   font-size: var(--text-body);
   line-height: 1.6;
@@ -1301,7 +1301,7 @@ button.message-work:is(:hover, :focus-visible) {
   right: 0;
   bottom: calc(100% + 6px);
   z-index: 30;
-  border-radius: 16px;
+  border-radius: var(--menu-radius);
 }
 .task-line-pop > * {
   max-height: inherit;
@@ -1313,7 +1313,7 @@ button.message-work:is(:hover, :focus-visible) {
   width: min(340px, calc(100cqw - 32px));
   padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--menu-radius);
   background: var(--surface);
   box-shadow: var(--shadow-menu);
 }
@@ -1324,7 +1324,7 @@ button.message-work:is(:hover, :focus-visible) {
   min-width: 0;
   padding: 9px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--menu-item-radius);
   background: none;
   color: var(--foreground);
   font: inherit;
@@ -1378,7 +1378,7 @@ button.message-work:is(:hover, :focus-visible) {
   width: min(400px, calc(100cqw - 32px));
   padding: 14px 12px 10px 16px;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--menu-radius);
   background: var(--surface);
   box-shadow: var(--shadow-menu);
   color: var(--foreground);

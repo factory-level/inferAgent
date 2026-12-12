@@ -13,8 +13,8 @@ function differentiators(local: boolean) {
   return [
     {
       icon: MousePointerClick,
-      title: 'Gets tasks done',
-      text: 'inferAgent uses your apps and its own browser to complete tasks.',
+      title: 'Delegate a task',
+      text: 'Ask inferAgent to research a company or prepare a meeting brief.',
     },
     {
       icon: Sparkles,
@@ -61,7 +61,7 @@ export function Welcome({
           <NodGlyph size={48} mode="bounce" className="ob-welcome-mark" />
           <span aria-hidden="true">inferAgent</span>
         </h1>
-        <p className="ob-welcome-copy">An assistant that takes work off your plate.</p>
+        <p className="ob-welcome-copy">An assistant that works across your apps and browser.</p>
         <ul className="ob-welcome-points">
           {differentiators(local).map(({ icon: Icon, title, text }, index) => (
             <li
