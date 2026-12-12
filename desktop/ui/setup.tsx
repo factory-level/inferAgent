@@ -130,7 +130,7 @@ function OnboardingSetup() {
               disabled={busy || !desktop}
               onClick={() => void run(() => desktop!.closeConnectionSettings())}
             >
-              Back to Nod
+              Back to inferAgent
             </button>
             <button
               className="server-entry"
@@ -219,31 +219,27 @@ function ConnectionSetup() {
             void connect();
           }}
         >
+          <div className="server-brand">
+            <img src="./favicon.svg" alt="" width="32" height="32" />
+            inferAgent
+          </div>
           <h1>Connect to your server</h1>
           <p>
-            A Nod server is a computer you host, such as a cloud VM or a Mac mini, that runs your
-            assistant.
+            Run inferAgent on a computer you host. All connected devices share the same chats, files
+            and connected apps.
           </p>
-          <ul className="server-modes">
-            <li>
-              <strong>On this computer</strong>
-              <span>
-                Nod runs in this app. Tasks run only while Nod is on and this computer is awake.
-              </span>
-            </li>
-            <li>
-              <strong>On a server</strong>
-              <span>
-                Nod keeps running when this computer is off or asleep. Every device you connect
-                shares the same chats, files and connected apps.
-              </span>
-            </li>
-          </ul>
+          <details className="server-modes">
+            <summary>How does this differ from running locally?</summary>
+            <p>
+              On this computer, tasks run only while inferAgent is open and the computer is awake. A
+              server, such as a cloud VM or a Mac mini, can keep working when this computer sleeps.
+            </p>
+          </details>
           <label htmlFor="server-address">Server address</label>
           <input
             id="server-address"
             type="url"
-            placeholder="https://nod.example.com"
+            placeholder="https://agent.example.com"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             autoComplete="url"
@@ -253,9 +249,14 @@ function ConnectionSetup() {
             aria-describedby="server-address-help"
           />
           <p id="server-address-help" className="server-help">
-            Use the server’s HTTPS address. Through an SSH tunnel, use {'http://localhost:<port>'}{' '}
-            with the tunnel’s local port, 4310 by default.
+            Enter the HTTPS address of your inferAgent server.
           </p>
+          <details className="tunnel-help">
+            <summary>Using an SSH tunnel?</summary>
+            <p>
+              Use the tunnel’s local port, for example http://localhost:4310 with the default port.
+            </p>
+          </details>
           <label htmlFor="server-token">Authentication token</label>
           <PasswordInput
             id="server-token"
@@ -270,33 +271,41 @@ function ConnectionSetup() {
             aria-describedby="server-token-help"
           />
           <p id="server-token-help" className="server-help">
-            Find NOD_AUTH_TOKEN in the server’s .env file. Nod saves it in this computer’s secure
-            storage.
+            Find NOD_AUTH_TOKEN in the server’s .env file. inferAgent saves it in this computer’s
+            secure storage.
           </p>
+          <p className="server-consequence">Your local chats and files stay on this computer.</p>
           {error && (
             <p className="server-error" role="alert">
               {error}
             </p>
           )}
-          <button className="server-connect" type="submit" disabled={busy || loading}>
-            {busy ? 'Connecting…' : 'Connect and restart app'}
+          <button
+            className="server-connect"
+            type="submit"
+            disabled={busy || loading}
+            aria-live="polite"
+          >
+            {loading ? 'Loading connection…' : busy ? 'Connecting…' : 'Connect and restart app'}
           </button>
-          <p className="server-help">
-            {connected
-              ? 'Use this computer switches back to the local assistant on this computer, with its chats and files.'
-              : 'Your local assistant stays on this computer, with its chats and files. Nothing moves to the server. To switch back later, open Replay onboarding… and choose Change server, then Use this computer.'}
-          </p>
-          <p className="server-help">
-            Need a server?{' '}
-            <a className="ob-link" href={selfHostGuide} target="_blank" rel="noreferrer">
-              Host your own server
-            </a>{' '}
-            or{' '}
-            <a className="ob-link" href={cloudGuide} target="_blank" rel="noreferrer">
-              run Nod on a cloud VM
-            </a>
-            .
-          </p>
+          <details className="server-modes">
+            <summary>Hosting and switching back</summary>
+            <p>
+              <a className="ob-link" href={selfHostGuide} target="_blank" rel="noreferrer">
+                Host your own server
+              </a>{' '}
+              or{' '}
+              <a className="ob-link" href={cloudGuide} target="_blank" rel="noreferrer">
+                run inferAgent on a cloud VM
+              </a>
+              .
+            </p>
+            <p>
+              {connected
+                ? 'Choose “Use this computer” to return to your local assistant, chats and files.'
+                : 'To switch back, open Replay onboarding… and choose Change server, then Use this computer.'}
+            </p>
+          </details>
           <div className="server-actions">
             <button
               type="button"
@@ -320,7 +329,7 @@ function ConnectionSetup() {
 function Startup() {
   const [status, setStatus] = useState<Status>(() =>
     !desktop
-      ? { phase: 'error', error: 'Open Nod to finish setup.' }
+      ? { phase: 'error', error: 'Open inferAgent to finish setup.' }
       : parameters.has('unlocking')
         ? { phase: 'starting', unlockingKeys: true, platform: parameters.get('unlocking')! }
         : { phase: 'preparing' },
@@ -358,7 +367,7 @@ function Startup() {
       },
       () => {
         if (active && !receivedStatus)
-          setStatus({ phase: 'error', error: 'Nod could not start. Try again.' });
+          setStatus({ phase: 'error', error: 'inferAgent could not start. Try again.' });
       },
     );
     void Promise.all([desktop.getPreferences(), desktop.getSettings()])
@@ -403,7 +412,7 @@ function Startup() {
         ...previous,
         phase: 'error',
         unlockingKeys: false,
-        error: cause instanceof Error ? cause.message : 'Nod could not start. Try again.',
+        error: cause instanceof Error ? cause.message : 'inferAgent could not start. Try again.',
       }));
     } finally {
       recoveryPending.current = false;
@@ -441,8 +450,8 @@ function Startup() {
         <div className="titlebar" aria-hidden="true" />
         <SetupProgress
           local={!status.remote}
-          title="Updating Nod…"
-          description="Nod reopens when it’s done."
+          title="Updating inferAgent…"
+          description="inferAgent reopens when it’s done."
         />
       </>
     );
@@ -521,7 +530,7 @@ function Startup() {
   const working = busy || recovering;
   const error =
     !working && failure
-      ? failure.error || failure.message || 'Nod could not start. Try again.'
+      ? failure.error || failure.message || 'inferAgent could not start. Try again.'
       : undefined;
   const progress =
     !failure &&
@@ -533,8 +542,8 @@ function Startup() {
       : undefined;
   const description = unlocking
     ? status.platform === 'darwin'
-      ? 'Nod uses your Mac’s Keychain to protect your saved connections. Allow access if macOS asks.'
-      : 'Nod uses your system’s secure storage to protect your saved connections.'
+      ? 'inferAgent uses your Mac’s Keychain to protect your saved connections. Allow access if macOS asks.'
+      : 'inferAgent uses your system’s secure storage to protect your saved connections.'
     : working
       ? firstSetup
         ? 'Preparing your workspace and browser.'
@@ -583,7 +592,7 @@ function Startup() {
         }
         title={
           error
-            ? 'Nod needs another try'
+            ? 'inferAgent needs another try'
             : status.remote
               ? 'Connecting to your server…'
               : active.message || startupMessage(active.stage)

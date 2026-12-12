@@ -39,7 +39,7 @@ button {
 }
 .recovery-actions button {
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--control-radius);
   padding: 10px 20px;
   color: inherit;
   background: var(--control);
@@ -63,6 +63,7 @@ button:focus-visible {
 }
 
 .ob-native-error {
+  overflow-wrap: anywhere;
   padding: 16px 24px;
   color: var(--error);
   text-align: center;
@@ -92,12 +93,24 @@ button:focus-visible {
 .server-setup {
   min-height: calc(100dvh - var(--desktop-titlebar-height));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px 32px 32px;
 }
 
 .server-form {
   width: min(100%, 420px);
+  overflow-wrap: anywhere;
+}
+
+.server-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 20px;
+  font-weight: 600;
+  padding-bottom: 80px;
+  background: url('./inferlab-lines.svg') center bottom 16px / 100% 48px no-repeat;
 }
 
 .server-form h1 {
@@ -108,7 +121,7 @@ button:focus-visible {
 }
 
 .server-form > p {
-  margin: 0 0 24px;
+  margin: 0 0 4px;
   color: var(--muted-foreground);
 }
 
@@ -121,11 +134,15 @@ button:focus-visible {
 .server-form input {
   width: 100%;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--input-radius);
   padding: 12px;
   font: inherit;
-  background: var(--canvas);
+  background: var(--input-background);
   color: var(--foreground);
+}
+
+.server-form input::placeholder {
+  color: var(--placeholder);
 }
 
 .server-form input:focus-visible {
@@ -135,25 +152,39 @@ button:focus-visible {
 
 .server-form .server-help {
   margin: 10px 0 20px;
-  font-size: 12px;
+  font-size: 13px;
+}
+
+.server-form .server-consequence {
+  margin-bottom: 10px;
+  color: var(--foreground);
+}
+
+.tunnel-help {
+  margin-top: -20px;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .server-form .server-error {
+  margin-bottom: 12px;
   color: var(--error);
 }
 
 .server-connect {
   width: 100%;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--control-radius);
   padding: 12px 20px;
-  background: var(--foreground);
-  color: var(--canvas);
+  background: var(--primary);
+  color: var(--primary-foreground);
   font-weight: 500;
 }
 
 .server-actions {
   display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
   justify-content: space-between;
 }
 
@@ -165,20 +196,62 @@ button:focus-visible {
 }
 
 .server-modes {
-  display: grid;
-  gap: 12px;
-  margin: 0 0 8px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--surface-inset);
-  list-style: none;
-}
-
-.server-modes li {
-  display: grid;
-  gap: 2px;
-}
-
-.server-modes span {
   color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.server-form summary {
+  padding: 10px 0;
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.server-form summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.server-form summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.server-form details p {
+  margin: 0 0 16px;
+}
+
+.server-connect:hover:enabled {
+  background: var(--primary-hover);
+}
+.recovery-actions button:hover:enabled {
+  background: var(--control-hover);
+}
+.server-entry:hover:enabled,
+.server-actions button:hover:enabled {
+  color: var(--accent);
+}
+.server-connect:active:enabled {
+  background: color-mix(in srgb, var(--primary), var(--tint) 16%);
+}
+.recovery-actions button:first-child {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.recovery-actions button:first-child:hover:enabled {
+  background: var(--primary-hover);
+}
+.recovery-actions button:active:enabled {
+  background: var(--control-active);
+}
+@media (max-width: 480px) {
+  .server-form input {
+    font-size: 16px;
+  }
+  .server-actions button {
+    min-height: 40px;
+  }
+  .server-setup {
+    padding: 16px;
+  }
 }

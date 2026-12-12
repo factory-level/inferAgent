@@ -6,10 +6,10 @@
   margin-top: 8px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--card-radius);
   color: var(--foreground);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-sm);
 }
 .action-card-header {
   display: flex;
@@ -24,7 +24,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-control);
   font-weight: 500;
   line-height: 20px;
   overflow-wrap: anywhere;
@@ -88,7 +88,7 @@
   gap: 4px;
   margin: 16px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--control-radius);
   color: var(--warning);
   background: var(--warning-soft);
   font-size: 13px;
@@ -125,7 +125,7 @@
   padding: 16px 16px 12px;
 }
 .choice-card-title {
-  font-size: 15px;
+  font-size: var(--text-control);
   font-weight: 500;
   line-height: 22px;
 }
@@ -193,7 +193,7 @@
   min-height: 40px;
   padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--control-radius);
   color: var(--text-secondary);
   background: transparent;
   font: inherit;
@@ -215,11 +215,11 @@
   min-height: 40px;
   padding: 0 20px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--control-radius);
   color: var(--primary-foreground);
   background: var(--primary);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-control);
   font-weight: 500;
   cursor: pointer;
 }
@@ -244,7 +244,7 @@
   color: var(--foreground);
   background: var(--surface);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-control);
   line-height: 20px;
   text-align: left;
 }
@@ -320,7 +320,7 @@ button.choice-card-row[aria-disabled='true'] {
   width: 36px;
   height: 44px;
   border: 1px dashed var(--input);
-  border-radius: 10px;
+  border-radius: var(--control-radius);
   background: var(--control-hover);
 }
 .code-card-hint {
@@ -350,7 +350,7 @@ button.choice-card-row[aria-disabled='true'] {
   flex: 1;
   width: 100%;
   padding: 0;
-  border-radius: 16px;
+  border-radius: var(--card-radius);
   background: transparent;
   overflow: visible;
 }
@@ -397,7 +397,7 @@ button.choice-card-row[aria-disabled='true'] {
 .action-card-content {
   padding-top: 12px;
   border-top: 1px solid var(--surface-subtle);
-  font-size: 15px;
+  font-size: var(--text-control);
   line-height: 24px;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -432,7 +432,7 @@ button.choice-card-row[aria-disabled='true'] {
 }
 .bug-report-card-summary {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-control);
   line-height: 24px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

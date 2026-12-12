@@ -90,7 +90,11 @@ const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const engineRoot = app.isPackaged
   ? join(process.resourcesPath, 'engine')
   : resolve(desktopRoot, '..');
-const notificationIcon = join(engineRoot, app.isPackaged ? 'dist/web' : 'public', 'nod-logo.png');
+const notificationIcon = join(
+  engineRoot,
+  app.isPackaged ? 'dist/web' : 'public',
+  'apple-touch-icon.png',
+);
 const appPages = JSON.parse(readFileSync(join(engineRoot, 'src/shared/app-pages.json'), 'utf8'));
 const posthogConfig = JSON.parse(
   readFileSync(join(engineRoot, 'src/shared/posthog-host.json'), 'utf8'),
@@ -313,7 +317,7 @@ let status = {
   unlockingKeys: false,
   phase: 'idle',
   stage: 'computer',
-  message: 'Set up Nod on your computer.',
+  message: 'Set up inferAgent on your computer.',
   runtime: {
     phase: 'idle',
     stage: 'computer',
@@ -557,9 +561,11 @@ const readinessNotice = createReadinessNotice({
     if (!Notification.isSupported() || isQuietTime(saved.preferences)) return true;
     const notification = new Notification({
       silent: !preferences.notificationSound,
-      title: 'Nod is ready',
+      title: 'inferAgent is ready',
       icon: notificationIcon,
-      body: onboardingCompleted ? 'You can chat with Nod now.' : 'Come back to finish setup.',
+      body: onboardingCompleted
+        ? 'You can chat with inferAgent now.'
+        : 'Come back to finish setup.',
     });
     displayedNotifications.add(notification);
     notification.on('show', () => {
@@ -630,7 +636,8 @@ function update(value) {
     delete status.details;
   for (const window of [setupWindow, engineWindow])
     if (window && !window.isDestroyed()) window.webContents.send('nod:status', status);
-  if (tray) tray.setToolTip(`Nod — ${status.phase === 'ready' ? 'Running' : status.message}`);
+  if (tray)
+    tray.setToolTip(`inferAgent — ${status.phase === 'ready' ? 'Running' : status.message}`);
   refreshTray();
   showDownloadProgress();
   updateReadinessNotice();
@@ -669,8 +676,8 @@ function windowsTitleBar(dark) {
     ? {
         titleBarStyle: 'hidden',
         titleBarOverlay: {
-          color: dark ? '#191919' : '#fafafa',
-          symbolColor: dark ? '#fafafa' : '#191919',
+          color: dark ? '#030208' : '#f6f5fb',
+          symbolColor: dark ? '#eceaf6' : '#141223',
           height: 48,
         },
       }
@@ -681,7 +688,7 @@ function publishPreferences() {
   const value = publicPreferences();
   for (const window of [setupWindow, ...engineWindows]) {
     if (!window || window.isDestroyed()) continue;
-    window.setBackgroundColor(value.resolvedTheme === 'dark' ? '#191919' : '#fafafa');
+    window.setBackgroundColor(value.resolvedTheme === 'dark' ? '#030208' : '#f6f5fb');
     if (overlayWindows.has(window))
       window.setTitleBarOverlay(windowsTitleBar(value.resolvedTheme === 'dark').titleBarOverlay);
     window.webContents.send('nod:preferences', value);
@@ -851,7 +858,7 @@ async function notifyAssistantMessage(message, threadId) {
     return;
   const notification = new Notification({
     silent: !preferences.notificationSound,
-    title: 'Nod',
+    title: 'inferAgent',
     icon: notificationIcon,
     body: assistantNotificationPreview(message, knownSecrets),
   });
@@ -885,7 +892,7 @@ function showNotificationConfirmation() {
   if (!preferences.notifications || quitting || !Notification.isSupported()) return;
   const notification = new Notification({
     silent: !preferences.notificationSound,
-    title: 'Nod',
+    title: 'inferAgent',
     icon: notificationIcon,
     body: 'Notifications are on.',
   });
@@ -1220,8 +1227,8 @@ function showSettings(section = 'general', loading = false) {
     ...bounds,
     minWidth: Math.min(700, bounds.width),
     minHeight: Math.min(600, bounds.height),
-    title: 'Nod',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : '#fafafa',
+    title: 'inferAgent',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#030208' : '#f6f5fb',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 20, y: 17 } } : {}),
     ...windowsTitleBar(nativeTheme.shouldUseDarkColors),
@@ -1361,8 +1368,8 @@ function showEngine({ focus = true } = {}) {
     ...bounds,
     minWidth: Math.min(700, bounds.width),
     minHeight: Math.min(600, bounds.height),
-    title: 'Nod',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : '#fafafa',
+    title: 'inferAgent',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#030208' : '#f6f5fb',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 20, y: 17 } } : {}),
     ...windowsTitleBar(nativeTheme.shouldUseDarkColors),
@@ -2187,7 +2194,7 @@ async function turnOff() {
   if (stopping) {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'Turn off Nod?',
+      message: 'Turn off inferAgent?',
       detail: stopping,
       buttons: ['Turn Off', 'Cancel'],
       defaultId: 0,
@@ -2230,7 +2237,7 @@ async function showKeptOnNotice() {
     return;
   await settings.saveKeptOnNotice();
   const notification = new Notification({
-    title: 'Nod is still on',
+    title: 'inferAgent is still on',
     icon: notificationIcon,
     body: `Open it or turn it off from the ${process.platform === 'darwin' ? 'menu bar' : 'tray'}.`,
     silent: !preferences.notificationSound,
@@ -2676,7 +2683,7 @@ function refreshTray() {
         ]
       : []),
     { type: 'separator' },
-    { label: 'Open Nod', click: showEngine },
+    { label: 'Open inferAgent', click: showEngine },
     { label: 'Settings…', click: () => showSettings() },
     { label: 'Report bug…', click: showFeedback },
     {
@@ -2694,7 +2701,7 @@ function refreshTray() {
       ? [{ label: 'Replay onboarding…', click: replayOnboarding }]
       : []),
     { type: 'separator' },
-    { label: 'Turn Off Nod', click: () => void turnOff() },
+    { label: 'Turn Off inferAgent', click: () => void turnOff() },
   ];
   const key = JSON.stringify(items.map(({ label, enabled, visible }) => [label, enabled, visible]));
   if (key === trayKey) return;
@@ -2872,7 +2879,7 @@ async function notifyUpdate(candidate) {
   if (quietTime || !notifications || quitting || focusedEngineWindow()) return 'quiet';
   const notification = new Notification({
     silent: !preferences.notificationSound,
-    title: `Nod ${candidate.version} is ${candidate.command ? 'available' : 'ready'}`,
+    title: `inferAgent ${candidate.version} is ${candidate.command ? 'available' : 'ready'}`,
     icon: notificationIcon,
     body: candidate.command
       ? `Run ${candidate.command} in a terminal.`
@@ -3244,7 +3251,7 @@ async function startEngine({ database, signal }) {
   if (quitting || signal.aborted) throw new Error('Nod is closing.');
   update({
     phase: 'starting',
-    message: 'Starting Nod.',
+    message: 'Starting inferAgent.',
     needsRuntimeArchive: false,
     unlockingKeys: false,
   });
@@ -3355,7 +3362,7 @@ async function startEngine({ database, signal }) {
   while (Date.now() < deadline && engine === child && !signal.aborted) {
     if (!slow && Date.now() - started > 20_000) {
       slow = true;
-      update({ message: 'Starting Nod. This can take a few minutes.' });
+      update({ message: 'Starting inferAgent. This can take a few minutes.' });
     }
     try {
       const response = await engineRequest('/api/health');
@@ -3400,7 +3407,7 @@ function restartEngine(shown) {
   engineRestarts = engineRestarts.filter((at) => now - at < 10 * 60_000);
   if (engineRestarts.length >= 3) return false;
   engineRestarts.push(now);
-  update({ phase: 'starting', message: 'Nod stopped unexpectedly. Restarting…' });
+  update({ phase: 'starting', message: 'inferAgent stopped unexpectedly. Restarting…' });
   if (shown) showSettings('general', true);
   const timer = setTimeout(
     () => {
@@ -3500,7 +3507,7 @@ async function chooseComputerDirectory(parent = setupWindow) {
   if (process.platform !== 'win32' || lifecycle.busy || quitting || !status.runtime.needsStorage)
     throw new Error('This setup action is unavailable.');
   const chosen = await dialog.showOpenDialog(parent, {
-    title: 'Choose a folder for Nod’s private computer',
+    title: 'Choose a folder for inferAgent’s private computer',
     buttonLabel: 'Use this folder',
     properties: ['openDirectory', 'createDirectory'],
   });
@@ -3773,7 +3780,7 @@ else {
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
           {
-            label: 'Nod',
+            label: 'inferAgent',
             submenu: [
               { role: 'about' },
               { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => showSettings() },
@@ -3802,8 +3809,8 @@ else {
               { role: 'hideOthers' },
               { role: 'unhide' },
               { type: 'separator' },
-              { label: 'Turn Off Nod', click: () => void turnOff() },
-              { label: 'Close Nod', accelerator: 'CmdOrCtrl+Q', click: closeApp },
+              { label: 'Turn Off inferAgent', click: () => void turnOff() },
+              { label: 'Close inferAgent', accelerator: 'CmdOrCtrl+Q', click: closeApp },
             ],
           },
           { role: 'editMenu' },

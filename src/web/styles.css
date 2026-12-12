@@ -24,8 +24,8 @@
   font-display: swap;
 }
 @font-face {
-  font-family: 'Geist Mono';
-  src: url('/fonts/GeistMono-Variable.woff2') format('woff2');
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
@@ -33,7 +33,7 @@
 
 @theme {
   --font-sans: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'Geist Mono', 'SFMono-Regular', Consolas, monospace;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
   --radius-lg: 0.75rem;
 }
 :root {
@@ -53,7 +53,7 @@
 }
 body {
   margin: 0;
-  min-width: 320px;
+  font-size: var(--text-body);
 }
 :root[data-desktop='true'] {
   --desktop-titlebar-height: 48px;
@@ -167,7 +167,7 @@ a {
 }
 .message-user .message-body ::selection {
   background: var(--brand-pink);
-  color: var(--black);
+  color: var(--primary-foreground);
 }
 h1,
 h2,
@@ -252,7 +252,7 @@ a svg {
 }
 .search-field > .input {
   padding: 8px 40px;
-  border-radius: var(--radius-full);
+  border-radius: var(--control-radius);
 }
 .search-field:has(> .button) > input[type='search']::-webkit-search-cancel-button,
 .search-field:has(> .button) > input[type='search']::-webkit-search-decoration {
@@ -558,7 +558,7 @@ input[type='range']:disabled {
   text-align: left;
   padding: 8px 22px;
   min-height: 40px;
-  border-radius: var(--radius-full);
+  border-radius: var(--control-radius);
   color: var(--muted-foreground);
   font-size: var(--text-control);
   white-space: nowrap;
@@ -570,7 +570,8 @@ input[type='range']:disabled {
 .nav-link-active,
 .sidebar .nav-link-active:hover {
   background: var(--accent-soft);
-  color: var(--foreground);
+  color: var(--accent);
+  font-weight: 500;
 }
 .nav-link-active svg,
 .sidebar .nav-link:hover svg {
@@ -585,7 +586,7 @@ input[type='range']:disabled {
 .sidebar-bottom .nav-link {
   font-size: var(--text-control);
 }
-@media (min-width: 641px) and (max-height: 360px) {
+@media (min-width: 641px) and (max-height: 620px) {
   .sidebar {
     overflow-y: auto;
   }
@@ -1038,7 +1039,7 @@ input[type='range']:disabled {
   flex: none;
   padding: 7px 16px;
   background: var(--control);
-  border-radius: var(--radius-full);
+  border-radius: var(--control-radius);
   font-weight: 500;
 }
 .message-text blockquote {
@@ -1072,6 +1073,7 @@ input[type='range']:disabled {
 .message-text table {
   display: block;
   overflow: auto;
+  overscroll-behavior-inline: contain;
   border-collapse: collapse;
   max-width: 100%;
   margin: 12px 0;
@@ -1079,6 +1081,8 @@ input[type='range']:disabled {
 }
 .message-text th,
 .message-text td {
+  min-width: 8ch;
+  overflow-wrap: break-word;
   padding: 8px 12px;
   border: 1px solid var(--border);
   text-align: left;
@@ -1236,7 +1240,7 @@ input[type='range']:disabled {
   position: relative;
   z-index: 3;
   border: 1px solid var(--border);
-  border-radius: 24px;
+  border-radius: var(--chat-radius);
   background: var(--surface);
   box-shadow: var(--shadow-composer);
   padding: 12px;
@@ -1280,6 +1284,9 @@ input[type='range']:disabled {
   transition:
     background 140ms,
     transform 140ms;
+}
+.send-button:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 .send-button:active:not(:disabled) {
   background: var(--primary-pressed);
@@ -1772,7 +1779,7 @@ input[type='range']:disabled {
     gap: 12px;
     min-height: 44px;
     padding: 10px 16px;
-    border-radius: var(--radius-full);
+    border-radius: var(--control-radius);
     color: var(--foreground);
     font-size: var(--text-body);
     font-weight: 500;
@@ -1811,7 +1818,7 @@ input[type='range']:disabled {
     min-height: 44px;
     padding: 10px 16px;
     border: 0;
-    border-radius: var(--radius-full);
+    border-radius: var(--control-radius);
     background: none;
     color: var(--foreground);
     font-size: var(--text-body);
@@ -1888,7 +1895,7 @@ input[type='range']:disabled {
   height: 12px;
   overflow: hidden;
   border-radius: 4px;
-  background: var(--muted);
+  background: var(--skeleton);
 }
 .skeleton::after {
   content: '';
@@ -1938,6 +1945,18 @@ input[type='range']:disabled {
 .loading-ghost .skeleton-lines {
   padding-top: 0;
   gap: 8px;
+}
+.ghost-nav-icon {
+  width: 20px;
+  height: 20px;
+}
+.ghost-nav-label {
+  width: 60%;
+}
+.ghost-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
 }
 .ghost-icon {
   flex: none;
@@ -2010,7 +2029,6 @@ input[type='range']:disabled {
   font-size: var(--text-body);
   line-height: 1.6;
   color: var(--placeholder);
-  opacity: 0.6;
 }
 .ghost-composer .button {
   opacity: 0.6;
