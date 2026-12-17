@@ -51,13 +51,14 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: blacksmith-16vcpu-ubuntu-2404
+            runner: ${{ vars.RUNNER_LARGE || 'blacksmith-16vcpu-ubuntu-2404' }}
           - arch: arm64
-            runner: blacksmith-16vcpu-ubuntu-2404-arm
+            runner: ${{ vars.RUNNER_LARGE_ARM || 'blacksmith-16vcpu-ubuntu-2404-arm' }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       NOD_IMAGE_TAG: ${{ github.sha }}
+      DOCKER_GHA_CACHE: ${{ !startsWith(matrix.runner, 'blacksmith-') && format('self-host-{0}', matrix.arch) || '' }}
     steps:
       - name: Check out the source revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -76,26 +77,36 @@ jobs:
       - name: Check release integrity and refusal paths
         run: node --test --test-name-pattern='server (release|bundle)' desktop/test/runtime-assets.test.mjs
       - name: Set up the Docker layer cache
+        if: env.DOCKER_GHA_CACHE == ''
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
         with:
           cache-key: n8n-io/nod/self-host-${{ matrix.arch }}
+      - name: Set up Docker Buildx on a GitHub-hosted runner
+        if: env.DOCKER_GHA_CACHE != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Give Docker builds the GitHub Actions cache
+        if: env.DOCKER_GHA_CACHE != ''
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
       - name: Exercise a checkout with private file permissions
         run: chmod 600 package.json
       - name: Build the server image
         run: >-
           docker buildx build --load --platform linux/${{ matrix.arch }}
+          ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-server --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-server}
           --file deployment/self-host/Dockerfile
           --tag nod-server:${{ github.sha }}
           --label org.opencontainers.image.revision=${{ github.sha }} .
       - name: Build the browser image
         run: >-
           docker buildx build --load --platform linux/${{ matrix.arch }}
+          ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser}
           --file Dockerfile.browser
           --tag nod-browser:${{ github.sha }}
           --label org.opencontainers.image.revision=${{ github.sha }} .
       - name: Build the workspace image
         run: >-
           docker buildx build --load --platform linux/${{ matrix.arch }}
+          ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-workspace --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-workspace}
           --file Dockerfile.workspace
           --tag nod-workspace:${{ github.sha }}
           --label org.opencontainers.image.revision=${{ github.sha }} .
@@ -121,7 +132,7 @@ jobs:
     name: Prepare private server release
     needs: bundle
     if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.ref == 'refs/heads/main' && github.event.repository.private
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.RUNNER_MEDIUM || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     environment: release
     permissions:
