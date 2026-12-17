@@ -86,7 +86,13 @@ import {
 import { changes, compareTable, html, markdown, runsTable, terminal } from '../src/report.ts';
 import { fingerprint, scenarios } from '../src/scenarios/index.ts';
 import { createSession, type Session } from '../src/session.ts';
-import { createStackRequest, loadWaitingTurnSql, repository, type Stack } from '../src/stack.ts';
+import {
+  createStackRequest,
+  loadWaitingTurnSql,
+  repository,
+  requireCaptureSource,
+  type Stack,
+} from '../src/stack.ts';
 import { gmail } from '../src/world/apps.ts';
 import { createFixtureProxy } from '../src/world/fixture-proxy.ts';
 import { routeFixtureHosts } from '../src/world/fixture-fetch.ts';
@@ -3155,6 +3161,13 @@ test('the stack takes tool and run records from the evidence and only their text
     recordedCalls(fixture.stack as unknown as Stack),
     /1 text call\(s\) without evidence/,
   );
+});
+
+test('an app source without InferEval capture is refused before an attempt starts', async (t) => {
+  const old = await mkdtemp(join(tmpdir(), 'eval-old-source-'));
+  t.after(() => rm(old, { recursive: true, force: true }));
+  assert.throws(() => requireCaptureSource(old), /predates InferEval capture/);
+  assert.doesNotThrow(() => requireCaptureSource(repository));
 });
 
 test('reads a screen hands to the observer count as its source reads', async (t) => {

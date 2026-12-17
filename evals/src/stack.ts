@@ -24,6 +24,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const repository = resolve(here, '../..');
 export const appSource = process.env.NOD_EVAL_SOURCE || repository;
 
+export function requireCaptureSource(source: string) {
+  if (!existsSync(join(source, 'src/providers/infereval/index.ts')))
+    throw new Error(
+      'This source predates InferEval capture; capture-derived metrics are unavailable.',
+    );
+}
+
 export async function loadWaitingTurnSql(source: string): Promise<(alias: string) => string> {
   const load = (path: string) =>
     import(pathToFileURL(join(source, path)).href) as Promise<{
@@ -149,6 +156,7 @@ export async function startStack(options: {
   localFiles?: Record<string, string | Buffer>;
 }): Promise<Stack> {
   const { model, environment } = options;
+  requireCaptureSource(appSource);
   const typesafe = environment.TYPESAFE_API_KEY?.trim();
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const schema = `eval_${suffix}`;
