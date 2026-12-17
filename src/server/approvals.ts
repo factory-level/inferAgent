@@ -1147,13 +1147,9 @@ export async function createApprovals(
     if (run && callId) {
       if (outcome.status === 'expired')
         run.tool.denied(callId, approval.action, 'refused_before_run');
-      else
-        run.action(
-          outcome.status === 'completed' ? 'committed' : 'unknown',
-          callId,
-          approval.id,
-          outcome.status === 'completed' ? { result: outcome.result } : { status: 'uncertain' },
-        );
+      else if (outcome.status === 'completed')
+        run.action.committed(callId, approval.id, approval.action, outcome.result);
+      else run.action.unknown(callId, approval.id, 'uncertain');
       run.terminal(outcome.status);
       run.seal();
     }

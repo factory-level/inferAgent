@@ -459,7 +459,13 @@ export function createAgentRuntime(dependencies: {
         .then((run) => {
           if (!run) return undefined;
           runs.set(scope.runId, run);
-          run.catalog(tools.map((tool) => ({ name: tool.name, description: tool.description })));
+          run.catalog(
+            tools.map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              input_schema: tool.parameters,
+            })),
+          );
           return run;
         });
     const observe = (event: RuntimeObservation) => {

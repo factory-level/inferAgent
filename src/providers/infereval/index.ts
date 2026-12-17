@@ -86,18 +86,20 @@ export function createEvaluationCapture(options: {
             link: { action_id: actionId, origin_call_id: callId, origin_run_id: session.runId },
           }),
       },
-      action: (kind, callId, actionId, payload) =>
-        session.emit(
-          kind === 'committed' ? 'action.committed' : 'action.unknown',
-          payload,
-          {
-            call_id: callId,
-            action_id: actionId,
-            origin_call_id: callId,
-            origin_run_id: session.runId,
-          },
-          { key: `action:${actionId}` },
-        ),
+      action: {
+        committed: (callId, actionId, name, result) =>
+          session.action.committed(
+            { action_id: actionId, origin_call_id: callId, origin_run_id: session.runId },
+            { name, result },
+            { callId },
+          ),
+        unknown: (callId, actionId, reason) =>
+          session.action.unknown(
+            { action_id: actionId, origin_call_id: callId, origin_run_id: session.runId },
+            reason,
+            { callId },
+          ),
+      },
       delegate: (callId, child) =>
         session.delegate(callId, child as Parameters<typeof session.delegate>[1]),
       delegated: (callId, payload) =>

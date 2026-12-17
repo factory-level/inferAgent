@@ -25,12 +25,10 @@ export interface CaptureRun {
     requested(callId: string, name: string, args: unknown, actionId: string): void;
     answered(callId: string, decision: CaptureDecision, actionId: string): void;
   };
-  action(
-    kind: 'committed' | 'unknown',
-    callId: string,
-    actionId: string,
-    payload: Record<string, unknown>,
-  ): void;
+  action: {
+    committed(callId: string, actionId: string, name: string, result: unknown): void;
+    unknown(callId: string, actionId: string, reason: string): void;
+  };
   delegate(callId: string, child: { app: string; runtime: string }): unknown;
   delegated(callId: string, payload: Record<string, unknown>): void;
   cancelled(reason: string): void;
