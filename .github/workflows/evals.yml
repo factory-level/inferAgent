@@ -55,6 +55,7 @@ concurrency:
 jobs:
   plan:
     name: Plan eval shards
+    if: github.event_name != 'schedule' || github.repository == 'n8n-io/nod'
     runs-on: ${{ vars.RUNNER_MEDIUM || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 10
     outputs:

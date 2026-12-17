@@ -74,7 +74,7 @@ jobs:
   deploy:
     name: Deploy to nod.n8n.io
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'n8n-io/nod' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ${{ vars.RUNNER_SMALL || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
     environment:
