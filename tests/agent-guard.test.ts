@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import type { Pool } from 'pg';
+import pg, { type Pool } from 'pg';
 import { Compile } from 'typebox/compile';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 import { unified } from 'unified';
@@ -47,8 +47,12 @@ import {
   capturePolicy,
   createEvaluationCapture,
   type EvaluationScope,
+  type OperationalEvent,
 } from '../src/providers/infereval/index.ts';
 import { redactEvaluationPayload } from '../src/server/evaluation-capture.ts';
+import { createLedger } from '../src/server/ledger.ts';
+import type { EvaluationCapture } from '../src/ports/evaluation-capture.ts';
+import { assertLedgerAgrees, evidenceCost } from '../evals/src/evidence.ts';
 import {
   inlineAppResult,
   privateEmailResult,
@@ -135,6 +139,7 @@ async function fixture(
   ) => Promise<void>,
   overrides: Partial<RuntimeContext> = {},
   runtimeOptions: Partial<Parameters<typeof createAgentRuntime>[0]> = {},
+  decorate: (agent: Agent) => Agent = (agent) => agent,
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'nod-session-'));
   const replies: string[] = [];
@@ -182,7 +187,7 @@ async function fixture(
     dispose: () => {},
   };
   const runtime = createAgentRuntime({
-    agent,
+    agent: decorate(agent),
     skills: createSkillLibrary(
       fileURLToPath(new URL('../src/runtime/skills/', import.meta.url)),
       coreSkills,
@@ -4045,7 +4050,8 @@ function evaluationFixture(scope: EvaluationScope, admitted: EvaluationScope = s
 }
 
 function modelStep(emit: (event: AgentEvent) => void, text?: string) {
-  emit({ type: 'turn_start' });
+  const { answered, price } = CANONICAL_WORKLOAD.completion;
+  emit({ type: 'turn_start', requested: answered });
   if (text) {
     emit({ type: 'message_start' });
     emit({ type: 'text_delta', text });
@@ -4054,15 +4060,17 @@ function modelStep(emit: (event: AgentEvent) => void, text?: string) {
     type: 'model_usage',
     status: 'succeeded',
     id: randomUUID(),
-    provider: 'synthetic',
-    model: 'synthetic',
-    inputTokens: 10,
-    outputTokens: 5,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-    totalTokens: 15,
-    costUsd: null,
-    costSource: 'unavailable',
+    provider: answered.provider,
+    model: answered.model,
+    inputTokens: 12,
+    outputTokens: 8,
+    cacheReadTokens: 4,
+    cacheWriteTokens: 6,
+    cacheWrite1hTokens: 4,
+    totalTokens: 30,
+    costUsd: price.amount_usd,
+    pricingSignature: price.pricing_signature,
+    costSource: 'sdk_estimate',
     createdAt: new Date().toISOString(),
   });
   if (text) {
@@ -4071,9 +4079,7 @@ function modelStep(emit: (event: AgentEvent) => void, text?: string) {
   }
 }
 
-test('InferEval capture records the canonical workload through runTurn as conforming operational events', async () => {
-  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
-  const { capture, events } = evaluationFixture(scope);
+async function canonicalWorkload(capture: EvaluationCapture, decorate?: (agent: Agent) => Agent) {
   const model = canonicalModelScript();
   const lookup = fakeToolDriver();
   await fixture(
@@ -4087,6 +4093,8 @@ test('InferEval capture records the canonical workload through runTurn as confor
       }
     },
     {
+      threadId: randomUUID(),
+      sessionId: randomUUID(),
       prompt: CANONICAL_WORKLOAD.prompt,
       mcpServers: [
         {
@@ -4106,14 +4114,104 @@ test('InferEval capture records the canonical workload through runTurn as confor
       },
     },
     { capture },
+    decorate,
   );
+  return lookup;
+}
+
+test('InferEval capture records the canonical workload through runTurn as conforming operational events', async () => {
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  const { capture, events } = evaluationFixture(scope);
+  const lookup = await canonicalWorkload(capture);
   assert.ok(await capture.flush());
   const result = assertConformance(events);
   assert.equal(result.app, 'inferagent');
   assert.equal(result.entrypoint, 'thread.runTurn');
+  assert.deepEqual(result.cost, { usage: 'reported', price_source: 'sdk_estimate' });
+  const responses = events.filter((event) => event.kind === 'model.response');
+  assert.equal(responses.length, 2);
+  for (const response of responses)
+    assert.deepEqual(
+      (({ answered_provider, answered_model, usage_observation, price }) => ({
+        answered_provider,
+        answered_model,
+        usage_observation,
+        price,
+      }))(response.payload as Record<string, unknown>),
+      {
+        answered_provider: CANONICAL_WORKLOAD.completion.answered.provider,
+        answered_model: CANONICAL_WORKLOAD.completion.answered.model,
+        usage_observation: {
+          status: 'reported',
+          unit: 'model_tokens',
+          input_units: 12,
+          output_units: 8,
+          cache_read_units: 4,
+          cache_write_units: 6,
+          cache_write_1h_units: 4,
+        },
+        price: {
+          amount_usd: CANONICAL_WORKLOAD.completion.price.amount_usd,
+          source: 'sdk_estimate',
+          billing: 'billed',
+          pricing_signature: CANONICAL_WORKLOAD.completion.price.pricing_signature,
+        },
+      },
+    );
   assert.equal(lookup.calls.length, 1);
   assert.ok(events.every((event) => event.source.native.owner_id !== 'synthetic-owner'));
 });
+
+test(
+  'InferEval cost evidence for the canonical workload agrees with the model_usage ledger',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const schema = `test_cost_evidence_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    t.after(async () => {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    await pool.query(
+      'CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text NOT NULL); CREATE TABLE preferences(owner_id text PRIMARY KEY,time_zone text,proactive_paused boolean DEFAULT false);',
+    );
+    const ledger = createLedger({ pool, ownerId: 'synthetic-owner' });
+    await ledger.initialize();
+    await pool.query("INSERT INTO preferences(owner_id) VALUES('synthetic-owner')");
+    const { capture, events } = evaluationFixture({
+      tenantId: 'synthetic-tenant',
+      spaceId: randomUUID(),
+    });
+    await canonicalWorkload(capture, (agent) => ledger.agent(agent));
+    await ledger.flush();
+    assert.ok(await capture.flush());
+    assertConformance(events);
+    const recorded = (
+      await pool.query<{ calls: number; tokens: number; cost: number }>(
+        `SELECT count(*)::int AS calls,
+          coalesce(sum(coalesce((details->>'inputTokens')::int,0)+coalesce((details->>'outputTokens')::int,0)+coalesce((details->>'cacheReadTokens')::int,0)+coalesce((details->>'cacheWriteTokens')::int,0)),0)::int AS tokens,
+          sum(cost_usd)::float AS cost FROM model_usage`,
+      )
+    ).rows[0]!;
+    const evidence = evidenceCost(events as unknown as OperationalEvent[]);
+    assert.equal(evidence.calls, 2);
+    assertLedgerAgrees(evidence, {
+      calls: recorded.calls,
+      tokens: recorded.tokens,
+      costUsd: recorded.cost,
+    });
+    assert.throws(
+      () => assertLedgerAgrees(evidence, { ...recorded, costUsd: recorded.cost + 0.01 }),
+      /disagrees with the model_usage ledger/,
+    );
+  },
+);
 
 test('InferEval capture records tool calls that Pi or the spending limit refuse before they run', async () => {
   const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
@@ -4166,6 +4264,7 @@ test('InferEval capture prices every billed model request as its own model step'
       durationMs: 1,
       inputTokens: 7,
       outputTokens: 3,
+      costUsd: 0.001,
     }) as ProviderUsageEvent;
   let turnId = '';
   await fixture(
@@ -4202,6 +4301,11 @@ test('InferEval capture prices every billed model request as its own model step'
       .sort(),
     ['decision.synthetic', 'decision.synthetic', 'pi.cache_warm', 'speech.synthesize'],
   );
+  for (const response of priced) {
+    const payload = response.payload as { answered_model?: string; price?: { source?: string } };
+    assert.ok(payload.answered_model);
+    assert.equal(payload.price?.source, 'sdk_estimate');
+  }
 });
 
 test('InferEval capture keeps private memory out and records nothing for an unadmitted Space', async () => {

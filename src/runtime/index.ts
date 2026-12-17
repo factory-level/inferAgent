@@ -284,11 +284,12 @@ function captureModel(run: CaptureRun | undefined, request: () => Record<string,
       if (!run?.recording) return;
       if (event.type === 'turn_start') {
         close();
-        step = run.model('agent-step', first ? request() : {});
+        step = run.model('agent-step', first ? request() : {}, event.requested);
         first = false;
       } else if (event.type === 'text_delta') step?.delta(event.text);
       else if (event.type === 'model_usage') {
-        step?.completed({ usage: event, finish_reason: event.status ?? 'succeeded' });
+        if (step) step.completed({ usage: event, finish_reason: event.status ?? 'succeeded' });
+        else run.billed('agent-step', {}, event);
         step = undefined;
       } else if (event.type === 'error') {
         step?.failed(Object.assign(new Error('model_failed'), event.failure ?? {}));

@@ -3331,6 +3331,17 @@ test('persisted background sessions and child captures count each request and to
   );
   call('resumed', 'call-resumed', 'apps', { action: 'resumed' }, 'resumed', 4, 4);
   runs.background.model('agent-step', {}).failed(new Error('model_failed'));
+  for (const [run, costUsd, tokens] of [
+    ['background', 0.1, { inputTokens: 1, outputTokens: 2 }],
+    ['child', 0.2, { inputTokens: 3, outputTokens: 4 }],
+    ['chat', 0.4, { inputTokens: 5, outputTokens: 6 }],
+    ['resumed', 0.8, { cacheReadTokens: 7, cacheWriteTokens: 8 }],
+  ] as const)
+    runs[run].billed(
+      'agent-step',
+      {},
+      { status: 'succeeded', provider: 'fixture', model: 'fixture', costUsd, ...tokens },
+    );
   for (const [runId, instruction] of [
     ['background', '{"mode":"conversation"}'],
     ['resumed', 'Continue background'],
@@ -3464,10 +3475,14 @@ test('persisted background sessions and child captures count each request and to
   assert.deepEqual(run.modelErrors, ['Model request failed (Error).']);
   assert.deepEqual(run.acknowledgement, { turnsWithTools: 1, acknowledged: 1 });
   ledger[0].cost_usd = null;
-  const { requests: unpriced, ...unknown } = (await read()).usage;
-  assert.deepEqual(unknown, { modelCalls: 4, tokens: 36, costUsd: null });
-  assert.ok(unpriced?.some((request) => request.costUsd === null));
+  await assert.rejects(read(), /Evidence cost disagrees with the model_usage ledger/);
   ledger[0].cost_usd = 0.1;
+  ledger[0].details.inputTokens = 2;
+  await assert.rejects(
+    read(),
+    /evidence 4 request\(s\), 36 token\(s\).*ledger 4 request\(s\), 37 token\(s\)/,
+  );
+  ledger[0].details.inputTokens = 1;
   ledger.push({
     cost_usd: 0.25,
     details: { inputTokens: 10, outputTokens: 2 },

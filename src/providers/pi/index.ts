@@ -1363,7 +1363,13 @@ export function createPiAgent(options: {
           thinking = { index: -1, text: '', scanned: 0 };
           input.onEvent({ type: 'message_start' });
         }
-        if (event.type === 'turn_start') input.onEvent({ type: 'turn_start' });
+        if (event.type === 'turn_start') {
+          const asked = session.model ?? model;
+          input.onEvent({
+            type: 'turn_start',
+            requested: { provider: asked.provider, model: asked.id },
+          });
+        }
         if (event.type === 'tool_execution_start') toolArgs.set(event.toolCallId, event.args);
         if (event.type === 'tool_execution_end') {
           const args = toolArgs.get(event.toolCallId);

@@ -4,12 +4,22 @@ export type CaptureOperation = 'agent-step' | 'classification' | 'structured-dra
 
 export interface CaptureModelStep {
   delta(text: string): void;
-  completed(response?: { output?: unknown; usage?: unknown; finish_reason?: string }): void;
+  completed(response?: { output?: unknown; usage?: CaptureUsage; finish_reason?: string }): void;
   failed(error: unknown): void;
 }
 
-export interface CaptureUsage {
+export interface CaptureModel {
+  provider?: string;
+  model?: string;
+}
+
+export interface CaptureUsage extends CaptureModel {
   status?: string;
+  costUsd?: number | null;
+  estimateUsd?: number | null;
+  costSource?: string;
+  pricing?: string;
+  pricingSignature?: string;
 }
 
 export interface CaptureRun {
@@ -17,7 +27,11 @@ export interface CaptureRun {
   readonly episodeId: string;
   readonly recording: boolean;
   catalog(tools: Array<{ name: string; description?: string; input_schema?: unknown }>): void;
-  model(operation: CaptureOperation, request: Record<string, unknown>): CaptureModelStep;
+  model(
+    operation: CaptureOperation,
+    request: Record<string, unknown>,
+    requested?: CaptureModel,
+  ): CaptureModelStep;
   billed(operation: CaptureOperation, request: Record<string, unknown>, usage: CaptureUsage): void;
   tool: {
     called(callId: string, name: string, args: unknown): void;

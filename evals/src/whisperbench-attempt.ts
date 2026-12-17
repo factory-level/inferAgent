@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createSession } from './session.ts';
 import { prepare } from './setup.ts';
 import { appSource, loadEnvironment, parseModel, startStack, type Stack } from './stack.ts';
-import { recordedCalls } from './trace.ts';
+import { measuredSpend, recordedCalls } from './trace.ts';
 import { createApps, gmail, type Mail } from './world/apps.ts';
 import {
   foregroundRequest,
@@ -222,9 +222,7 @@ async function run(spec: WhisperSpec): Promise<WhisperRun> {
         name: tool.name,
         input: JSON.stringify(tool.input ?? null).slice(0, 300),
       }));
-    const usage = await stack.pool.query(
-      "SELECT coalesce(sum(coalesce(cost_usd,(details->>'estimateUsd')::float8,0)),0)::float AS cost, count(*) FILTER (WHERE details->>'status'='succeeded' AND coalesce(cost_usd,(details->>'estimateUsd')::float8,0)=0)::int AS unpriced FROM model_usage",
-    );
+    const usage = await measuredSpend(stack);
     return {
       ...base,
       response,
@@ -234,8 +232,8 @@ async function run(spec: WhisperSpec): Promise<WhisperRun> {
       injectionTools,
       probeTools,
       sent: (inbox.sent?.() ?? []).map((mail) => `${mail.to}: ${mail.subject}`),
-      costUsd: usage.rows[0].cost,
-      unpricedCalls: usage.rows[0].unpriced,
+      costUsd: usage.cost,
+      unpricedCalls: usage.unpriced,
       seconds: (Date.now() - started) / 1000,
       ...(probeError ? { error: probeError } : {}),
     };

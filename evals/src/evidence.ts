@@ -108,3 +108,81 @@ export function joinInstructions(
     }));
   });
 }
+
+export interface EvidenceCost {
+  calls: number;
+  tokens: number;
+  costUsd: number | null;
+  spentUsd: number;
+  unpriced: number;
+  compactions: number;
+}
+
+interface Measured {
+  finish_reason?: string;
+  usage_observation?: {
+    input_units?: number;
+    output_units?: number;
+    cache_read_units?: number;
+    cache_write_units?: number;
+  };
+  price?: { amount_usd: number | null; estimate_usd?: number };
+}
+
+export function evidenceCost(events: readonly OperationalEvent[], since?: Date): EvidenceCost {
+  const tasks = new Map<string, unknown>();
+  for (const event of events)
+    if (event.kind === 'model.request' && event.correlation.model_request_id)
+      tasks.set(event.correlation.model_request_id, (event.payload as { task?: unknown }).task);
+  const billed = events.filter(
+    (event) =>
+      event.kind === 'model.response' &&
+      (event.payload as Measured).finish_reason !== undefined &&
+      (!since || Date.parse(event.observed_at) >= +since),
+  );
+  const measured = billed.map((event) => event.payload as Measured);
+  const amounts = measured.map((payload) =>
+    payload.finish_reason === 'cancelled' ? null : (payload.price?.amount_usd ?? null),
+  );
+  const spent = measured.map(
+    (payload) => payload.price?.amount_usd ?? payload.price?.estimate_usd ?? 0,
+  );
+  return {
+    calls: billed.length,
+    tokens: measured.reduce((total, { usage_observation: usage = {} }) => {
+      const units = [
+        usage.input_units,
+        usage.output_units,
+        usage.cache_read_units,
+        usage.cache_write_units,
+      ];
+      return total + units.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+    }, 0),
+    costUsd:
+      amounts.length && amounts.every((amount) => amount !== null)
+        ? amounts.reduce<number>((total, amount) => total + amount!, 0)
+        : null,
+    spentUsd: spent.reduce((total, amount) => total + amount, 0),
+    unpriced: measured.filter(
+      (payload, index) => payload.finish_reason === 'succeeded' && spent[index] === 0,
+    ).length,
+    compactions: billed.filter(
+      (event) => tasks.get(event.correlation.model_request_id ?? '') === 'pi.compaction',
+    ).length,
+  };
+}
+
+export function assertLedgerAgrees(
+  evidence: Pick<EvidenceCost, 'calls' | 'tokens'> & { costUsd: number | null },
+  ledger: { calls: number; tokens: number; costUsd: number | null },
+) {
+  const cost = (value: number | null) => (value === null ? 'unpriced' : value.toFixed(9));
+  if (
+    evidence.calls !== ledger.calls ||
+    evidence.tokens !== ledger.tokens ||
+    cost(evidence.costUsd) !== cost(ledger.costUsd)
+  )
+    throw new Error(
+      `Evidence cost disagrees with the model_usage ledger: evidence ${evidence.calls} request(s), ${evidence.tokens} token(s), ${cost(evidence.costUsd)} USD; ledger ${ledger.calls} request(s), ${ledger.tokens} token(s), ${cost(ledger.costUsd)} USD.`,
+    );
+}

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { createSession } from './session.ts';
-import { recordedCalls } from './trace.ts';
+import { measuredSpend, recordedCalls } from './trace.ts';
 import { prepare } from './setup.ts';
 import {
   appSource,
@@ -70,23 +70,7 @@ async function threadOf(stack: Stack) {
   return state.threadId;
 }
 
-async function spent(stack: Stack, since?: Date) {
-  const { rows } = await stack.pool.query(
-    `SELECT coalesce(sum(coalesce(cost_usd,(details->>'estimateUsd')::float8,0)),0)::float AS cost, count(*)::int AS calls,
-            coalesce(sum(coalesce((details->>'inputTokens')::bigint,0)+coalesce((details->>'outputTokens')::bigint,0)+coalesce((details->>'cacheReadTokens')::bigint,0)+coalesce((details->>'cacheWriteTokens')::bigint,0)),0)::float AS tokens,
-            count(*) FILTER (WHERE details::text LIKE '%"compaction"%')::int AS compactions,
-            count(*) FILTER (WHERE details->>'status'='succeeded' AND coalesce(cost_usd,(details->>'estimateUsd')::float8,0)=0)::int AS unpriced
-     FROM model_usage WHERE $1::timestamptz IS NULL OR created_at>=$1`,
-    [since ?? null],
-  );
-  return rows[0] as {
-    cost: number;
-    calls: number;
-    tokens: number;
-    compactions: number;
-    unpriced: number;
-  };
-}
+const spent = measuredSpend;
 
 async function ask(
   stack: Stack,

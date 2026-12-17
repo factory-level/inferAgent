@@ -5,17 +5,74 @@ import {
   createCapture,
   createCaptureCollector,
   memorySink,
+  type ModelObservation,
   type OperationalCollector,
   staticPolicy,
 } from '@inferlab/infereval-capture';
 import type { OperationalEvent, OperationalParent } from '@inferlab/infereval-capture/shared';
 import { createSpoolCollector } from '@inferlab/infereval-capture/node';
 import type {
+  CaptureModel,
   CaptureModelStep,
+  CaptureOperation,
   CaptureRun,
   CaptureUsage,
   EvaluationCapture,
 } from '../../ports/evaluation-capture.ts';
+
+type PriceReceipt = NonNullable<Completion['price']>;
+
+const finite = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+export function priceReceipt(usage: CaptureUsage): PriceReceipt {
+  const signature = usage.pricingSignature ? { pricing_signature: usage.pricingSignature } : {};
+  if (finite(usage.costUsd))
+    return {
+      amount_usd: usage.costUsd,
+      source: usage.pricing === 'reported' ? 'provider' : 'sdk_estimate',
+      billing: 'billed',
+      ...signature,
+    };
+  if (finite(usage.estimateUsd))
+    return {
+      amount_usd: null,
+      source: 'sdk_estimate',
+      billing: 'plan_estimate',
+      estimate_usd: usage.estimateUsd,
+      ...signature,
+    };
+  return { amount_usd: null, source: 'unavailable', ...signature };
+}
+
+const modelOf = (usage: CaptureModel): CaptureModel | undefined =>
+  usage.provider || usage.model
+    ? {
+        ...(usage.provider ? { provider: usage.provider } : {}),
+        ...(usage.model ? { model: usage.model } : {}),
+      }
+    : undefined;
+
+type Completion = NonNullable<Parameters<ModelObservation['completed']>[0]>;
+
+const completion = (response: Parameters<CaptureModelStep['completed']>[0] = {}): Completion => {
+  const { usage } = response;
+  const answered = usage && modelOf(usage);
+  return {
+    ...response,
+    ...(answered ? { answered } : {}),
+    ...(usage ? { price: priceReceipt(usage) } : {}),
+  };
+};
+
+const observed = (step: ModelObservation): CaptureModelStep => ({
+  delta: (text) => step.delta(text),
+  failed: (error) => step.failed(error),
+  completed: (response) => step.completed(completion(response)),
+});
+
+const billedCompletion = (usage: CaptureUsage) =>
+  completion({ usage, finish_reason: usage.status ?? 'succeeded' });
 
 const settle = (step: CaptureModelStep | undefined, usage: CaptureUsage, output?: unknown) =>
   step?.completed({
@@ -104,12 +161,31 @@ export function createEvaluationCapture(options: {
     ...(options.redact ? { redact: options.redact } : {}),
   });
   const calls = new AsyncLocalStorage<{ run: CaptureRun; callId: string }>();
-  async function run(input: Parameters<EvaluationCapture['run']>[0]): Promise<CaptureRun> {
-    const source = await capture.source(
+  const sourceFor = (entrypoint: string, native: Record<string, string>) =>
+    capture.source(
       { tenantId: options.scope.tenantId, spaceId: options.scope.spaceId },
-      input.entrypoint,
-      { owner_id: owner, ...input.native },
+      entrypoint,
+      { owner_id: owner, ...native },
     );
+  async function billed(entrypoint: string, operation: CaptureOperation, usage: CaptureUsage) {
+    const source = await sourceFor(entrypoint, {}).catch(() => undefined);
+    const requested = modelOf(usage);
+    if (source)
+      await capture
+        .model(
+          source,
+          operation,
+          () => ({ task: entrypoint }),
+          async () => usage,
+          {
+            ...(requested ? { requested } : {}),
+            completion: billedCompletion,
+          },
+        )
+        .catch(() => undefined);
+  }
+  async function run(input: Parameters<EvaluationCapture['run']>[0]): Promise<CaptureRun> {
+    const source = await sourceFor(input.entrypoint, input.native);
     const session = capture.session(source, {
       runId: input.runId,
       episodeId: input.episodeId,
@@ -121,8 +197,15 @@ export function createEvaluationCapture(options: {
       episodeId: session.episodeId,
       recording: session.recording,
       catalog: (tools) => session.catalog(tools),
-      model: (operation, request) => session.model(operation, request),
-      billed: (operation, request, usage) => settle(session.model(operation, request), usage),
+      model: (operation, request, requested) =>
+        observed(session.model(operation, request, requested ? { requested } : undefined)),
+      billed: (operation, request, usage) => {
+        const requested = modelOf(usage);
+        settle(
+          observed(session.model(operation, request, requested ? { requested } : undefined)),
+          usage,
+        );
+      },
       tool: session.tool,
       approval: {
         requested: (callId, name, args, actionId) =>
@@ -170,26 +253,53 @@ export function createEvaluationCapture(options: {
     current: () => calls.getStore(),
     async model(operation, entrypoint, request, invoke, modelOptions) {
       const active = calls.getStore();
+      if (!active && !modelOptions?.privateOutput) {
+        const source = await sourceFor(entrypoint, {}).catch(() => undefined);
+        if (source) {
+          const usages: CaptureUsage[] = [];
+          try {
+            const result = await capture.model(
+              source,
+              operation,
+              () => ({ task: entrypoint, ...request }),
+              () => invoke((usage) => usages.push(usage)),
+              { completion: () => (usages[0] ? billedCompletion(usages[0]) : {}) },
+            );
+            for (const usage of usages.slice(1)) await billed(entrypoint, operation, usage);
+            return result;
+          } catch (error) {
+            for (const usage of usages) await billed(entrypoint, operation, usage);
+            throw error;
+          }
+        }
+      }
       const id = randomUUID();
       const owner =
         active?.run ??
         (await run({ entrypoint, runId: id, episodeId: id, native: {} }).catch(() => undefined));
-      const step = owner?.model(operation, { task: entrypoint, ...request });
       const usages: CaptureUsage[] = [];
       let status = 'model_failed';
+      let settled: { result: Awaited<ReturnType<typeof invoke>> } | { error: unknown };
       try {
-        const result = await invoke((usage) => usages.push(usage));
-        const output = modelOptions?.privateOutput ? undefined : result;
-        if (usages.length) settle(step, usages[0], output);
-        else step?.completed(output === undefined ? {} : { output });
-        for (const usage of usages.slice(1)) owner?.billed(operation, { task: entrypoint }, usage);
+        settled = { result: await invoke((usage) => usages.push(usage)) };
         status = 'model_returned';
-        return result;
       } catch (error) {
-        if (usages.length) settle(step, usages[0]);
-        else step?.failed(error);
-        for (const usage of usages.slice(1)) owner?.billed(operation, { task: entrypoint }, usage);
-        throw error;
+        settled = { error };
+      }
+      const output =
+        'result' in settled && !modelOptions?.privateOutput ? settled.result : undefined;
+      const [first, ...rest] = usages;
+      const opening = { task: entrypoint, ...request };
+      if (first) settle(owner?.model(operation, opening, modelOf(first)), first, output);
+      else {
+        const step = owner?.model(operation, opening);
+        if ('error' in settled) step?.failed(settled.error);
+        else step?.completed(output === undefined ? {} : { output });
+      }
+      for (const usage of rest) owner?.billed(operation, { task: entrypoint }, usage);
+      try {
+        if ('error' in settled) throw settled.error;
+        return settled.result;
       } finally {
         if (!active) {
           owner?.terminal(status);
@@ -197,15 +307,7 @@ export function createEvaluationCapture(options: {
         }
       }
     },
-    async billed(entrypoint, operation, usage) {
-      const id = randomUUID();
-      const owner = await run({ entrypoint, runId: id, episodeId: id, native: {} }).catch(
-        () => undefined,
-      );
-      owner?.billed(operation, { task: entrypoint }, usage);
-      owner?.terminal(usage.status === 'failed' ? 'model_failed' : 'model_returned');
-      owner?.seal();
-    },
+    billed,
     flush: () => capture.flush(),
   };
 }

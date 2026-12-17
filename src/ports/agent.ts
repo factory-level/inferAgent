@@ -344,7 +344,7 @@ export interface Documentation {
 }
 export type AgentEvent =
   | { type: 'provider_usage'; usage: ProviderUsageEvent }
-  | { type: 'turn_start' }
+  | { type: 'turn_start'; requested?: { provider: string; model: string } }
   | { type: 'message_start' }
   | {
       type: 'message_end';
