@@ -37,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: linux-desktop-${{ github.workflow }}-${{ github.ref }}
@@ -66,6 +67,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
           cache: pnpm
           cache-dependency-path: |
             pnpm-lock.yaml
@@ -80,6 +83,8 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.electronjs.Electron2.BaseApp//25.08
       - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
@@ -115,6 +120,7 @@ jobs:
           file: Dockerfile.browser
           cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
           cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/amd64
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ env.NOD_RUNTIME_REFRESH }}

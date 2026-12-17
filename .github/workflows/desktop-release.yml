@@ -26,6 +26,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  packages: read
 
 env:
   NOD_RELEASE_SOURCE: ${{ github.sha }}
@@ -79,6 +80,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
       - name: Wait for CI on the release commit
         if: github.event_name == 'push'
         env:
@@ -171,8 +174,12 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
           cache: pnpm
       - name: Install validation dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
         if: env.DOCKER_GHA_CACHE == ''
@@ -200,6 +207,7 @@ jobs:
           file: Dockerfile.browser
           cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
           cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/${{ matrix.docker_arch }}
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -256,6 +264,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
           architecture: ${{ matrix.node_arch }}
           cache: pnpm
           cache-dependency-path: |
@@ -267,6 +277,8 @@ jobs:
           path: ~/Library/Caches/electron
           key: desktop-electron-${{ matrix.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
       - name: Install and build without signing credentials
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
@@ -297,6 +309,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      packages: read
     env:
       NOD_DESKTOP_TARGET: ${{ matrix.platform }}
       NOD_SIGNING_MODE: ${{ vars.NOD_SIGNING_MODE || 'self-signed' }}
@@ -323,6 +336,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
           architecture: ${{ matrix.node_arch }}
           cache: pnpm
           cache-dependency-path: |
@@ -334,6 +349,8 @@ jobs:
           path: ~/Library/Caches/electron
           key: desktop-electron-${{ matrix.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
       - name: Install and build without signing credentials
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
@@ -469,6 +486,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
           cache: pnpm
       - name: Reuse the published Windows runtime
         if: env.NOD_WINDOWS_RUNTIME_TAG != ''
@@ -476,6 +495,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/desktop-release.mjs reuse-windows-runtime
       - if: env.NOD_WINDOWS_RUNTIME_TAG == ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
         if: env.NOD_WINDOWS_RUNTIME_TAG == '' && env.DOCKER_GHA_CACHE == ''
@@ -505,6 +526,7 @@ jobs:
           file: Dockerfile.browser
           cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
           cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/amd64
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -553,12 +575,16 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
           cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.26.8'
           cache: false
-      - run: |
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
           choco install nsis --yes --no-progress
@@ -592,6 +618,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
+      packages: read
     env:
       NOD_DESKTOP_VERSION: ${{ needs.plan.outputs.version }}
       NOD_RELEASE_BUILD: 'true'
@@ -605,12 +632,16 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
           cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.26.8'
           cache: false
-      - run: |
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
           choco install nsis --yes --no-progress
@@ -704,6 +735,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+          registry-url: https://npm.pkg.github.com
+          scope: '@factory-level'
       - name: Download the release assets in parallel
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

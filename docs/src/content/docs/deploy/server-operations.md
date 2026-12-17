@@ -84,7 +84,7 @@ Keep the original installation until you have checked the restore. The restore c
    sh install.sh
    ```
 
-   Use `sh install.sh --https` for a public address. For a source checkout, rebuild and start:
+   Use `sh install.sh --https` for a public address. For a source checkout, export `NODE_AUTH_TOKEN` as described in [Self-host](/deploy/self-host/), then rebuild and start:
 
    ```sh title="Terminal"
    docker compose up -d --build --wait
@@ -133,7 +133,7 @@ The workflow never publishes or replaces an existing tag, release or asset. If a
 
 1. Read the release notes and create a backup.
 2. Stop the stack.
-3. Check out the release tag or commit you want to run, then rebuild and start it.
+3. Check out the release tag or commit you want to run, then rebuild and start it. Rebuilding from source needs `NODE_AUTH_TOKEN`, as described in [Self-host](/deploy/self-host/).
 
    ```sh title="Terminal"
    docker compose stop

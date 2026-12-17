@@ -13,6 +13,10 @@ runs:
         node-version: '24.21.0'
         cache: pnpm
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
+        registry-url: https://npm.pkg.github.com
+        scope: '@factory-level'
     - name: Install locked dependencies
       shell: bash
+      env:
+        NODE_AUTH_TOKEN: ${{ github.token }}
       run: pnpm install --frozen-lockfile

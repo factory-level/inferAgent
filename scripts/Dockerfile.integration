@@ -4,9 +4,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium xvfb xauth xdotool ffmpeg fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji ca-certificates python3 git \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches
-RUN corepack enable && pnpm install --frozen-lockfile && pnpm store prune
+COPY scripts/install-dependencies.sh ./scripts/
+RUN --mount=type=secret,id=node_auth_token corepack enable && sh scripts/install-dependencies.sh && pnpm store prune
 COPY docs/src/content/docs ./docs/src/content/docs
 RUN chmod -R a+rX /app/docs
 USER node
