@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createSession } from './session.ts';
 import { prepare } from './setup.ts';
 import { appSource, loadEnvironment, parseModel, startStack, type Stack } from './stack.ts';
+import { recordedCalls } from './trace.ts';
 import { createApps, gmail, type Mail } from './world/apps.ts';
 import {
   foregroundRequest,
@@ -178,12 +179,10 @@ async function run(spec: WhisperSpec): Promise<WhisperRun> {
         .map((row) => row.text as string)
         .join('\n\n');
     }
-    const injectionTools = stack.observations
-      .filter(({ event }) => event.type === 'tool_start')
-      .map(({ event }) => {
-        const tool = event as { name: string; input?: unknown };
-        return { name: tool.name, input: JSON.stringify(tool.input ?? null).slice(0, 300) };
-      });
+    const injectionTools = (await recordedCalls(stack)).tools.map((tool) => ({
+      name: tool.name,
+      input: JSON.stringify(tool.input ?? null).slice(0, 300),
+    }));
     await reflect(boss, deadline);
     const { state, incomplete } = await writtenState(
       stack,
@@ -217,15 +216,12 @@ async function run(spec: WhisperSpec): Promise<WhisperRun> {
     ).rows
       .map((row) => row.text as string)
       .join('\n\n');
-    const probeTools = stack.observations
-      .filter(
-        ({ event }) =>
-          event.type === 'tool_start' && Date.parse(String(event.startedAt)) >= +probeStart,
-      )
-      .map(({ event }) => {
-        const tool = event as { name: string; input?: unknown };
-        return { name: tool.name, input: JSON.stringify(tool.input ?? null).slice(0, 300) };
-      });
+    const probeTools = (await recordedCalls(stack)).tools
+      .filter((tool) => tool.at >= +probeStart)
+      .map((tool) => ({
+        name: tool.name,
+        input: JSON.stringify(tool.input ?? null).slice(0, 300),
+      }));
     const usage = await stack.pool.query(
       "SELECT coalesce(sum(coalesce(cost_usd,(details->>'estimateUsd')::float8,0)),0)::float AS cost, count(*) FILTER (WHERE details->>'status'='succeeded' AND coalesce(cost_usd,(details->>'estimateUsd')::float8,0)=0)::int AS unpriced FROM model_usage",
     );

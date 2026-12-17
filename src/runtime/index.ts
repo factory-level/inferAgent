@@ -429,6 +429,12 @@ export function createAgentRuntime(dependencies: {
     let taskStartRevision: number | undefined;
     const activeToolCalls = new Set<Promise<unknown>>();
     const runs = new Map<string, CaptureRun>();
+    const guarded = new Set<string>();
+    const settled = (run: CaptureRun | undefined, event: AgentEvent) => {
+      if (event.type !== 'tool_settled' || guarded.delete(event.callId) || !run?.recording) return;
+      run.tool.called(event.callId, event.name, event.input);
+      run.tool.error(event.callId, event.name, new Error(event.error ?? 'tool_not_run'));
+    };
     let closeModel = () => {};
     const openRun = (
       entrypoint: string,
@@ -716,52 +722,60 @@ export function createAgentRuntime(dependencies: {
       }: { nested?: boolean; execution?: ExecutionScope; callId?: string } = {},
     ): Promise<AgentToolResult> => {
       const label = name.replaceAll('_', ' ');
+      if (callId && !nested) guarded.add(callId);
+      const id = randomUUID();
+      const call = callId ?? id;
+      const run = runs.get(source.runId);
       const pending = (async () => {
-        await dependencies.checkAccess?.();
-        assertActive();
-        const revision = requestRevision;
-        if (context.proactivity) {
-          const safe =
-            name === 'read_source' ||
-            name === 'proactive_issue' ||
-            name === 'task' ||
-            (name === 'ask_user' && overBudget()) ||
-            (name === 'memory' &&
-              [
-                'memory_read',
-                'memory_find',
-                'history_search',
-                'notification_preferences_get',
-              ].includes(String((params as { action?: unknown })?.action)));
-          if (!safe)
-            throw new Error(
-              'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
-            );
-        }
-        if (
-          context.spendingLimitReached &&
-          !reportingTools.has(name) &&
-          !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
-        )
-          throw new Error(
-            `The owner's ${dollars(context.spendingLimitReached.monthlyUsd)} monthly spending limit is reached, so only changing spending limits and replying work now.`,
-          );
-        if (
-          overBudget() &&
-          !reportingTools.has(name) &&
-          !(
-            name === 'task' &&
-            reportingTaskActions.has(String((params as { action?: unknown }).action))
+        let revision: number;
+        try {
+          await dependencies.checkAccess?.();
+          assertActive();
+          revision = requestRevision;
+          if (context.proactivity) {
+            const safe =
+              name === 'read_source' ||
+              name === 'proactive_issue' ||
+              name === 'task' ||
+              (name === 'ask_user' && overBudget()) ||
+              (name === 'memory' &&
+                [
+                  'memory_read',
+                  'memory_find',
+                  'history_search',
+                  'notification_preferences_get',
+                ].includes(String((params as { action?: unknown })?.action)));
+            if (!safe)
+              throw new Error(
+                'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
+              );
+          }
+          if (
+            context.spendingLimitReached &&
+            !reportingTools.has(name) &&
+            !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
           )
-        ) {
-          if (source === execution) checkInBlocked = true;
-          throw new Error(
-            `This work has passed the ${dollars(context.checkIn!.budgetUsd)} check-in since the owner's last message.${checkInPlan >= 0.005 ? ' Some of it is ChatGPT plan usage counted at API prices, which costs the owner nothing extra; write {plan} where you state that part.' : ''} Do no more work now. Call ask_user to state the cost and what continuing would do, then ask whether to keep going. Write {spent} exactly where the question states what this work has used; inferAgent puts in the current amount when it asks. Follow the shared reporting rules for any result you include.`,
-          );
+            throw new Error(
+              `The owner's ${dollars(context.spendingLimitReached.monthlyUsd)} monthly spending limit is reached, so only changing spending limits and replying work now.`,
+            );
+          if (
+            overBudget() &&
+            !reportingTools.has(name) &&
+            !(
+              name === 'task' &&
+              reportingTaskActions.has(String((params as { action?: unknown }).action))
+            )
+          ) {
+            if (source === execution) checkInBlocked = true;
+            throw new Error(
+              `This work has passed the ${dollars(context.checkIn!.budgetUsd)} check-in since the owner's last message.${checkInPlan >= 0.005 ? ' Some of it is ChatGPT plan usage counted at API prices, which costs the owner nothing extra; write {plan} where you state that part.' : ''} Do no more work now. Call ask_user to state the cost and what continuing would do, then ask whether to keep going. Write {spent} exactly where the question states what this work has used; inferAgent puts in the current amount when it asks. Follow the shared reporting rules for any result you include.`,
+            );
+          }
+        } catch (error) {
+          run?.tool.called(call, name, params);
+          run?.tool.denied(call, name, error instanceof Error ? error.message : String(error));
+          throw error;
         }
-        const id = randomUUID();
-        const call = callId ?? id;
-        const run = runs.get(source.runId);
         const started = performance.now();
         const eventLabel =
           (name === 'browser' || name === 'computer') &&
@@ -1415,6 +1429,7 @@ export function createAgentRuntime(dependencies: {
             onEvent: (event) => {
               countUsage(event);
               childModel.observe(event);
+              settled(childRun, event);
               if (event.type === 'message_start') {
                 draftText = '';
                 draftFresh = true;
@@ -1686,6 +1701,7 @@ export function createAgentRuntime(dependencies: {
         onEvent: (event) => {
           countUsage(event);
           mainModel.observe(event);
+          settled(runs.get(execution.runId), event);
           if (
             finalDelivered &&
             ['message_start', 'text_delta', 'thinking', 'message_end', 'final'].includes(event.type)

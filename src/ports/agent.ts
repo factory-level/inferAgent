@@ -357,6 +357,7 @@ export type AgentEvent =
   | { type: 'retry'; model: string; attempt: number; attempts: number }
   | { type: 'fallback'; from: string; to: string }
   | { type: 'final'; text: string }
+  | { type: 'tool_settled'; callId: string; name: string; input: unknown; error?: string }
   | ModelUsageObservation
   | { type: 'error'; message: string; contextExhausted?: boolean; failure?: ModelFailure };
 export interface AgentAudio {

@@ -1299,6 +1299,7 @@ export function createPiAgent(options: {
             entry.type === 'message' && entry.message.role === 'assistant' ? [entry.message] : [],
           ),
       });
+      const toolArgs = new Map<string, unknown>();
       const unsubscribe = session.subscribe((event) => {
         if (event.type === 'compaction_start')
           compaction = { id: randomUUID(), started: performance.now(), requests: [] };
@@ -1363,6 +1364,26 @@ export function createPiAgent(options: {
           input.onEvent({ type: 'message_start' });
         }
         if (event.type === 'turn_start') input.onEvent({ type: 'turn_start' });
+        if (event.type === 'tool_execution_start') toolArgs.set(event.toolCallId, event.args);
+        if (event.type === 'tool_execution_end') {
+          const args = toolArgs.get(event.toolCallId);
+          toolArgs.delete(event.toolCallId);
+          input.onEvent({
+            type: 'tool_settled',
+            callId: event.toolCallId,
+            name: event.toolName,
+            input: args,
+            ...(event.isError
+              ? {
+                  error: (event.result?.content ?? [])
+                    .map((part: { type: string; text?: string }) =>
+                      part.type === 'text' ? part.text : '',
+                    )
+                    .join('\n'),
+                }
+              : {}),
+          });
+        }
         if (event.type === 'auto_retry_start')
           input.onEvent({
             type: 'retry',

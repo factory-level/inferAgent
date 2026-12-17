@@ -4114,6 +4114,43 @@ test('InferEval capture records the canonical workload through runTurn as confor
   assert.ok(events.every((event) => event.source.native.owner_id !== 'synthetic-owner'));
 });
 
+test('InferEval capture records tool calls that Pi or the spending limit refuse before they run', async () => {
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  const { capture, events } = evaluationFixture(scope);
+  await fixture(
+    async (tools, emit) => {
+      modelStep(emit);
+      emit({
+        type: 'tool_settled',
+        callId: 'rejected-call',
+        name: 'synthetic_missing_tool',
+        input: { value: 1 },
+        error: 'Tool synthetic_missing_tool not found',
+      });
+      await tools
+        .get('apps')!
+        .execute({ action: 'SYNTHETIC_ACTION', args: {} }, { callId: 'refused-call' })
+        .catch(() => undefined);
+      emit({ type: 'tool_settled', callId: 'refused-call', name: 'apps', input: {}, error: 'x' });
+      modelStep(emit, 'Stopped.');
+    },
+    { spendingLimitReached: { monthlyUsd: 25 } },
+    { capture },
+  );
+  await capture.flush();
+  assert.deepEqual(
+    events
+      .filter((event) => event.kind.startsWith('tool.'))
+      .map((event) => [event.kind, event.correlation.call_id]),
+    [
+      ['tool.requested', 'rejected-call'],
+      ['tool.error', 'rejected-call'],
+      ['tool.requested', 'refused-call'],
+      ['tool.denied', 'refused-call'],
+    ],
+  );
+});
+
 test('InferEval capture keeps private memory out and records nothing for an unadmitted Space', async () => {
   const secret = 'Synthetic private memory 7f3a';
   const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };

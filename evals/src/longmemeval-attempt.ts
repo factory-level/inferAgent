@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { createSession } from './session.ts';
+import { recordedCalls } from './trace.ts';
 import { prepare } from './setup.ts';
 import {
   appSource,
@@ -114,12 +115,10 @@ async function ask(
       ])
     ).rows.map((row) => row.id as string),
   );
-  const tools = stack.observations
-    .filter(({ turnId, event }) => turns.has(turnId) && event.type === 'tool_start')
-    .map(({ event }) => {
-      const call = event as { name: string; input?: unknown };
-      return { name: call.name, input: JSON.stringify(call.input ?? null).slice(0, 400) };
-    });
+  const recorded = await recordedCalls(stack);
+  const tools = recorded.tools
+    .filter((call) => call.run.turnId !== undefined && turns.has(call.run.turnId))
+    .map((call) => ({ name: call.name, input: JSON.stringify(call.input ?? null).slice(0, 400) }));
   const usage = await spent(stack, started);
   const failures = await stack.pool.query(
     "SELECT error FROM turns WHERE thread_id=$1 AND created_at>=$2 AND status<>'succeeded'",
@@ -154,7 +153,7 @@ async function ask(
   };
   return {
     run,
-    prompt: stack.prompts.find((entry) => turns.has(entry.turnId))?.instruction,
+    prompt: recorded.prompts.find((entry) => turns.has(entry.turnId))?.instruction,
   };
 }
 

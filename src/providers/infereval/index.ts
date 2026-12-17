@@ -3,12 +3,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   type CaptureRedactor,
   createCapture,
+  createCaptureCollector,
+  memorySink,
   type OperationalCollector,
   staticPolicy,
 } from '@inferlab/infereval-capture';
-import type { OperationalParent } from '@inferlab/infereval-capture/shared';
+import type { OperationalEvent, OperationalParent } from '@inferlab/infereval-capture/shared';
 import { createSpoolCollector } from '@inferlab/infereval-capture/node';
 import type { CaptureRun, EvaluationCapture } from '../../ports/evaluation-capture.ts';
+
+export type { OperationalEvent };
 
 export interface EvaluationScope {
   tenantId: string;
@@ -37,6 +41,35 @@ export function spoolCollector(options: {
       { app: 'inferagent', company_id: options.scope.tenantId, space_id: options.scope.spaceId },
     ],
   });
+}
+
+export function memoryCollector(options: { revision: string; scope: EvaluationScope }): {
+  collector: OperationalCollector;
+  events: OperationalEvent[];
+} {
+  const memory = memorySink({ maxEvents: 1_000_000 });
+  return {
+    events: memory.events,
+    collector: createCaptureCollector(
+      {
+        enabled: true,
+        payload: 'filtered',
+        revision: options.revision,
+        retention_hours: 24,
+        max_bytes: 2_000_000_000,
+        max_event_bytes: 1_048_576,
+        max_queue: 4096,
+        scopes: [
+          {
+            app: 'inferagent',
+            company_id: options.scope.tenantId,
+            space_id: options.scope.spaceId,
+          },
+        ],
+      },
+      memory.sink,
+    ),
+  };
 }
 
 export function capturePolicy(mode: 'metadata' | 'filtered', revision: string) {
