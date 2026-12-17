@@ -23,15 +23,21 @@ export interface CaptureRun {
   };
   approval: {
     requested(callId: string, name: string, args: unknown, actionId: string): void;
-    answered(callId: string, decision: CaptureDecision, actionId: string): void;
+    answered(
+      callId: string,
+      decision: CaptureDecision,
+      actionId: string,
+      decidedBy: 'principal' | 'system',
+    ): void;
   };
   action: {
     committed(callId: string, actionId: string, name: string, result: unknown): void;
     unknown(callId: string, actionId: string, reason: string): void;
+    failed(callId: string, actionId: string, name: string, error: unknown): void;
   };
   delegate(callId: string, child: { app: string; runtime: string }): unknown;
-  delegated(callId: string, payload: Record<string, unknown>): void;
-  cancelled(reason: string): void;
+  delegated(callId: string, status: string, childEpisodeId?: string): void;
+  cancelled(status: string): void;
   terminal(status: string, payload?: Record<string, unknown>): void;
   seal(): void;
 }

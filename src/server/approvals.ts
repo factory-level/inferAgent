@@ -344,7 +344,12 @@ export async function createApprovals(
     afterCommit(client, () => {
       for (const row of rows)
         void approvalRun(row, 'approval').then((run) => {
-          run?.approval.answered(row.capture_origin!.callId, decision, row.id);
+          run?.approval.answered(
+            row.capture_origin!.callId,
+            decision,
+            row.id,
+            decision === 'expired' ? 'system' : 'principal',
+          );
           run?.terminal(decision);
           run?.seal();
         });
@@ -1146,7 +1151,7 @@ export async function createApprovals(
       );
     if (run && callId) {
       if (outcome.status === 'expired')
-        run.tool.denied(callId, approval.action, 'refused_before_run');
+        run.action.failed(callId, approval.id, approval.action, outcome.error);
       else if (outcome.status === 'completed')
         run.action.committed(callId, approval.id, approval.action, outcome.result);
       else run.action.unknown(callId, approval.id, 'uncertain');

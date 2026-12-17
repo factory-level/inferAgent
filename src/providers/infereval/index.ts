@@ -81,9 +81,10 @@ export function createEvaluationCapture(options: {
       approval: {
         requested: (callId, name, args, actionId) =>
           session.approval.requested(callId, name, args, { link: { action_id: actionId } }),
-        answered: (callId, decision, actionId) =>
+        answered: (callId, decision, actionId, decidedBy) =>
           session.approval.answered(callId, decision, {
             link: { action_id: actionId, origin_call_id: callId, origin_run_id: session.runId },
+            decided_by: { kind: decidedBy },
           }),
       },
       action: {
@@ -99,17 +100,20 @@ export function createEvaluationCapture(options: {
             reason,
             { callId },
           ),
+        failed: (callId, actionId, name, error) =>
+          session.tool.error(callId, name, error, {
+            link: { action_id: actionId, origin_call_id: callId, origin_run_id: session.runId },
+          }),
       },
       delegate: (callId, child) =>
         session.delegate(callId, child as Parameters<typeof session.delegate>[1]),
-      delegated: (callId, payload) =>
-        session.emit(
-          'delegation.result',
-          payload,
-          { call_id: callId },
-          { key: `delegation:${callId}` },
+      delegated: (callId, status, childEpisodeId) =>
+        session.delegation.result(
+          callId,
+          { status },
+          childEpisodeId ? { child: { episode_id: childEpisodeId } } : undefined,
         ),
-      cancelled: (reason) => session.emit('cancellation.observed', { reason }),
+      cancelled: (status) => session.cancellation.observed(status),
       terminal: (status, payload) => session.terminal(status, payload),
       seal: () => session.seal(),
     };

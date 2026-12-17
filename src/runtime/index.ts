@@ -1468,9 +1468,11 @@ export function createAgentRuntime(dependencies: {
           childModel.close();
           childRun?.terminal(completed ? 'succeeded' : stopped ? 'cancelled' : 'failed');
           childRun?.seal();
-          delegation?.run.delegated(delegation.callId, {
-            status: completed ? 'succeeded' : stopped ? 'cancelled' : 'failed',
-          });
+          delegation?.run.delegated(
+            delegation.callId,
+            completed ? 'succeeded' : stopped ? 'cancelled' : 'failed',
+            childRun?.episodeId,
+          );
           if (child) children.delete(child);
           await Promise.resolve()
             .then(() => child?.dispose())
@@ -1913,7 +1915,7 @@ export function createAgentRuntime(dependencies: {
         await Promise.allSettled([...activeToolCalls]);
         closeModel();
         const main = runs.get(execution.runId);
-        if (signal.aborted) main?.cancelled('stopped');
+        if (signal.aborted) main?.cancelled('cancelled');
         main?.terminal(signal.aborted ? 'cancelled' : !completed ? 'failed' : status, {
           ...(waitingFor ? { waiting_for: waitingFor } : {}),
         });

@@ -3747,6 +3747,14 @@ test(
           );
           assert.deepEqual(
             (
+              captured.events.find((event) => event.kind === 'approval.decided')?.payload as {
+                decided_by?: unknown;
+              }
+            )?.decided_by,
+            { kind: 'principal' },
+          );
+          assert.deepEqual(
+            (
               await db.pool.query('SELECT text,display_text FROM messages WHERE id=$1', [
                 confirmed.messageId,
               ])
