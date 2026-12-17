@@ -774,7 +774,7 @@ export function createPiAgent(options: {
                       }),
                 };
               },
-              { nested: id.includes('/') },
+              { nested: id.includes('/'), callId: id },
             );
             return { ...result, details: result.details ?? {} };
           },
@@ -821,7 +821,10 @@ export function createPiAgent(options: {
                 () =>
                   (
                     started ??
-                    tool.execute(args as Record<string, unknown>, { nested: id.includes('/') })
+                    tool.execute(args as Record<string, unknown>, {
+                      nested: id.includes('/'),
+                      callId: id,
+                    })
                   ).then((result) => ({ ...result, details: result.details ?? {} })),
                 signal,
                 id.includes('/'),
@@ -1079,7 +1082,7 @@ export function createPiAgent(options: {
                       signal,
                       id.includes('/'),
                     ),
-                  { nested: id.includes('/') },
+                  { nested: id.includes('/'), callId: id },
                 );
                 const usage = (result as { usage?: ModelUsage }).usage;
                 if (usage)
@@ -1270,7 +1273,7 @@ export function createPiAgent(options: {
           return;
         }
         const previous = earlier.length ? early.get(earlier.at(-1)!.id) : undefined;
-        const run = () => tool.execute(args, { nested: call.id.includes('/') });
+        const run = () => tool.execute(args, { nested: call.id.includes('/'), callId: call.id });
         const started = previous ? previous.then(run, run) : run();
         started.catch(() => undefined);
         early.set(call.id, started);

@@ -36,6 +36,19 @@ import { localResultTimes } from '../src/runtime/time-context.ts';
 import { memoryActions, nodActions, toolDefinitions } from '../src/runtime/tools.ts';
 import { createAgentRuntime } from '../src/runtime/index.ts';
 import {
+  assertConformance,
+  CANONICAL_WORKLOAD,
+  canonicalModelScript,
+  conformanceCollector,
+  fakeToolDriver,
+} from '@inferlab/infereval-capture/conformance';
+import {
+  capturePolicy,
+  createEvaluationCapture,
+  type EvaluationScope,
+} from '../src/providers/infereval/index.ts';
+import { redactEvaluationPayload } from '../src/server/evaluation-capture.ts';
+import {
   inlineAppResult,
   privateEmailResult,
   mailCheckText,
@@ -4012,4 +4025,125 @@ test('revocation while a workspace action waits prevents executing it', async ()
     /revoked/,
   );
   assert.equal(ran, false);
+});
+
+function evaluationFixture(scope: EvaluationScope, admitted: EvaluationScope = scope) {
+  const { collector, events } = conformanceCollector({
+    app: 'inferagent',
+    company_id: admitted.tenantId,
+    space_id: admitted.spaceId,
+  });
+  const capture = createEvaluationCapture({
+    collector,
+    policy: capturePolicy('filtered', 'synthetic-conformance'),
+    scope,
+    owner: 'synthetic-owner',
+    redact: redactEvaluationPayload,
+  });
+  return { capture, events };
+}
+
+function modelStep(emit: (event: AgentEvent) => void, text?: string) {
+  emit({ type: 'turn_start' });
+  if (text) {
+    emit({ type: 'message_start' });
+    emit({ type: 'text_delta', text });
+  }
+  emit({
+    type: 'model_usage',
+    status: 'succeeded',
+    id: randomUUID(),
+    provider: 'synthetic',
+    model: 'synthetic',
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    totalTokens: 15,
+    costUsd: null,
+    costSource: 'unavailable',
+    createdAt: new Date().toISOString(),
+  });
+  if (text) {
+    emit({ type: 'message_end', status: 'succeeded' });
+    emit({ type: 'final', text });
+  }
+}
+
+test('InferEval capture records the canonical workload through runTurn as conforming operational events', async () => {
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  const { capture, events } = evaluationFixture(scope);
+  const model = canonicalModelScript();
+  const lookup = fakeToolDriver();
+  await fixture(
+    async (tools, emit) => {
+      for (;;) {
+        const turn = model.next();
+        if (turn.type === 'text') return modelStep(emit, turn.text);
+        modelStep(emit);
+        const name = [...tools.keys()].find((tool) => tool.endsWith(turn.toolName))!;
+        await tools.get(name)!.execute(turn.input, { callId: turn.toolCallId });
+      }
+    },
+    {
+      prompt: CANONICAL_WORKLOAD.prompt,
+      mcpServers: [
+        {
+          connectionId: 'synthetic-connection',
+          pathId: 'synthetic-path',
+          service: 'conformance',
+          name: 'Conformance',
+          accountName: 'Synthetic account',
+          tools: [
+            { name: lookup.name, description: lookup.description, inputSchema: lookup.inputSchema },
+          ],
+        },
+      ],
+      integration: async (action, args) => {
+        assert.equal(action, 'CONNECTED_MCP_CALL');
+        return lookup.invoke(args.input);
+      },
+    },
+    { capture },
+  );
+  assert.ok(await capture.flush());
+  const result = assertConformance(events);
+  assert.equal(result.app, 'inferagent');
+  assert.equal(result.entrypoint, 'thread.runTurn');
+  assert.equal(lookup.calls.length, 1);
+  assert.ok(events.every((event) => event.source.native.owner_id !== 'synthetic-owner'));
+});
+
+test('InferEval capture keeps private memory out and records nothing for an unadmitted Space', async () => {
+  const secret = 'Synthetic private memory 7f3a';
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  for (const admitted of [scope, { ...scope, spaceId: randomUUID() }]) {
+    const { capture, events } = evaluationFixture(scope, admitted);
+    await fixture(
+      async (tools, emit) => {
+        modelStep(emit);
+        await tools
+          .get('memory')!
+          .execute(
+            { action: 'memory_save', args: { path: 'notes/synthetic.md', text: secret } },
+            { callId: 'synthetic-call' },
+          )
+          .catch(() => undefined);
+        modelStep(emit, 'Saved.');
+      },
+      { prompt: secret, manage: async () => ({ saved: secret }) },
+      { capture },
+    );
+    await capture.flush();
+    if (admitted !== scope) {
+      assert.equal(events.length, 0);
+      continue;
+    }
+    const tool = events.find((event) => event.kind === 'tool.requested');
+    assert.ok(tool);
+    assert.ok(!JSON.stringify(tool).includes(secret));
+    assert.ok(
+      !JSON.stringify(events.filter((event) => event.kind.startsWith('tool.'))).includes(secret),
+    );
+  }
 });

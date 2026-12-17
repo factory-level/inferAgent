@@ -58,6 +58,8 @@ import type { ProductAnalytics } from '../src/ports/analytics.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { suggestedTaskStatus } from '../src/web/lib/chat-messages.ts';
+import { conformanceCollector } from '@inferlab/infereval-capture/conformance';
+import { capturePolicy, createEvaluationCapture } from '../src/providers/infereval/index.ts';
 
 test(
   'one thread runs every turn in order on the same session and workspace',
@@ -3581,6 +3583,18 @@ test(
           let confirmedActions = 0;
           const confirmationText = 'Yes, preserve __init__ and <after>';
           const confirmationDisplayText = 'Yes, preserve \\_\\_init\\_\\_ and \\<after>';
+          const captureScope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+          const captured = conformanceCollector({
+            app: 'inferagent',
+            company_id: captureScope.tenantId,
+            space_id: captureScope.spaceId,
+          });
+          const approvalCapture = createEvaluationCapture({
+            collector: captured.collector,
+            policy: capturePolicy('filtered', 'synthetic-approval'),
+            scope: captureScope,
+            owner: ownerId,
+          });
           const analyticsApprovals = await createApprovals(
             async () => {
               confirmedActions++;
@@ -3589,6 +3603,10 @@ test(
             undefined,
             async (reply) => (reply === confirmationText ? true : undefined),
             async () => 'Confirm the synthetic action?',
+            undefined,
+            undefined,
+            undefined,
+            approvalCapture,
           );
           const confirmingMessages = thread.createUserMessageService({
             confirmAction: analyticsApprovals.chat,
@@ -3601,11 +3619,21 @@ test(
           let taskId: string | undefined;
           inspectObserver = async (context) => {
             if (context.prompt === 'Synthetic analytics approval') {
-              await analyticsApprovals.request(
-                { turnId: context.turnId, threadId: context.threadId },
-                'NOD_synthetic_action',
-                {},
+              const run = await approvalCapture.run({
+                entrypoint: 'thread.runTurn',
+                runId: context.turnId,
+                episodeId: context.sessionId,
+                native: { thread_id: context.threadId, session_id: context.sessionId },
+              });
+              await approvalCapture.within(run, 'synthetic-approval-call', () =>
+                analyticsApprovals.request(
+                  { turnId: context.turnId, threadId: context.threadId },
+                  'NOD_synthetic_action',
+                  {},
+                ),
               );
+              run.terminal('waiting_user');
+              run.seal();
               return { status: 'waiting_user', waitingFor: 'approval' };
             }
             if (context.background) return;
@@ -3693,6 +3721,30 @@ test(
           );
           await completed(confirmed.turnId, 'background', true, 'reply');
           assert.equal(confirmedActions, 1);
+          await approvalCapture.flush();
+          const approvalId = (
+            await db.pool.query<{ id: string }>('SELECT id FROM approvals WHERE turn_id=$1', [
+              waitingApproval,
+            ])
+          ).rows[0]!.id;
+          assert.deepEqual(
+            captured.events
+              .filter((event) =>
+                ['approval.requested', 'approval.decided', 'action.committed'].includes(event.kind),
+              )
+              .map((event) => [
+                event.kind,
+                event.run_id,
+                event.correlation.call_id,
+                event.correlation.action_id,
+              ]),
+            ['approval.requested', 'approval.decided', 'action.committed'].map((kind) => [
+              kind,
+              waitingApproval,
+              'synthetic-approval-call',
+              approvalId,
+            ]),
+          );
           assert.deepEqual(
             (
               await db.pool.query('SELECT text,display_text FROM messages WHERE id=$1', [

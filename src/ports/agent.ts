@@ -318,7 +318,10 @@ export interface AgentToolMetadata {
 export interface AgentTool extends AgentToolMetadata {
   parallel?: boolean;
   early?: boolean;
-  execute(args: Record<string, unknown>, options?: { nested?: boolean }): Promise<AgentToolResult>;
+  execute(
+    args: Record<string, unknown>,
+    options?: { nested?: boolean; callId?: string },
+  ): Promise<AgentToolResult>;
 }
 export interface SkillLibrary {
   catalog: Array<{ name: string; description: string }>;
@@ -388,7 +391,7 @@ export interface AgentSessionOptions extends ExecutionScope {
     name: string,
     params: unknown,
     run: (signal?: AbortSignal) => Promise<AgentToolResult>,
-    options?: { nested?: boolean },
+    options?: { nested?: boolean; callId?: string },
   ): Promise<AgentToolResult>;
   onEvent(event: AgentEvent): void;
   shouldStop(results?: AgentToolOutcome[]): boolean;

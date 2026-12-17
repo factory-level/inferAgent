@@ -30,6 +30,7 @@ import { formattingLocale, localeRegion, timeZoneRegion } from '../shared/date-l
 import type { UsageReport } from './usage-report.ts';
 import { afterCommit, transaction } from './transaction.ts';
 import { analyticsModel, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
+import type { EvaluationCapture } from '../ports/evaluation-capture.ts';
 import { analyticsMemoryOperation } from './analytics-events.ts';
 import { captureSettingChanges, type SettingActor } from './analytics-settings.ts';
 
@@ -289,13 +290,24 @@ export function createLedger({
   analytics,
   telemetry,
   pricingThresholds,
+  capture,
 }: {
   pool: Pool;
   ownerId: string;
   analytics?: CaptureAnalytics;
   telemetry?: UsageTelemetry;
   pricingThresholds?(): number[];
+  capture?: EvaluationCapture;
 }) {
+  const observed = <T>(
+    operation: 'classification' | 'structured-draft',
+    entrypoint: string,
+    request: Record<string, unknown>,
+    invoke: () => Promise<T>,
+    privateOutput = false,
+  ) =>
+    capture ? capture.model(operation, entrypoint, request, invoke, { privateOutput }) : invoke();
+  const privateTasks = new Set(['reflect', 'remember', 'recall', 'style', 'skill', 'brief']);
   const activeTurn = new AsyncLocalStorage<{ id: string; automatic: boolean }>();
   const pastLimit = new AsyncLocalStorage<true>();
   const ownerReply = new AsyncLocalStorage<true>();
@@ -612,31 +624,42 @@ export function createLedger({
             (!ownerReply.getStore() && (activeTurn.getStore()?.automatic ?? true)),
         };
         try {
-          return await base.curate(request, signal, (value) => {
-            const usage: ProviderUsageEvent = {
-              provider: value.provider ?? 'model',
-              category:
-                request.task === 'classify'
-                  ? 'task_classification'
-                  : request.task === 'vision' ||
-                      request.task === 'attention' ||
-                      request.task === 'check' ||
-                      request.task === 'activity'
-                    ? 'agent'
-                    : request.task === 'review' || request.task === 'access'
-                      ? 'review'
-                      : request.task === 'plan' || request.task === 'ideas'
-                        ? 'tasks'
-                        : 'memory',
-              operation: request.task,
-              status: 'succeeded',
-              durationMs: 0,
-              ...value,
-            };
-            record(usage);
-            activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage });
-            report?.(value);
-          });
+          return await observed(
+            request.task === 'classify' || request.task === 'review' || request.task === 'access'
+              ? 'classification'
+              : 'structured-draft',
+            `curator.${request.task}`,
+            privateTasks.has(request.task)
+              ? { task: request.task }
+              : { task: request.task, input: request.input },
+            () =>
+              base.curate(request, signal, (value) => {
+                const usage: ProviderUsageEvent = {
+                  provider: value.provider ?? 'model',
+                  category:
+                    request.task === 'classify'
+                      ? 'task_classification'
+                      : request.task === 'vision' ||
+                          request.task === 'attention' ||
+                          request.task === 'check' ||
+                          request.task === 'activity'
+                        ? 'agent'
+                        : request.task === 'review' || request.task === 'access'
+                          ? 'review'
+                          : request.task === 'plan' || request.task === 'ideas'
+                            ? 'tasks'
+                            : 'memory',
+                  operation: request.task,
+                  status: 'succeeded',
+                  durationMs: 0,
+                  ...value,
+                };
+                record(usage);
+                activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage });
+                report?.(value);
+              }),
+            privateTasks.has(request.task),
+          );
         } finally {
           await finishUsage();
         }
@@ -677,7 +700,17 @@ export function createLedger({
       async check(request, signal, report) {
         signal?.throwIfAborted();
         if (base.configured === false) return undefined;
-        return run((usage) => base.check(request, signal, usage), signal, report);
+        return run(
+          (usage) =>
+            observed(
+              'classification',
+              `decision.${request.question.name}`,
+              { question: request.question.name, input: request.input },
+              () => base.check(request, signal, usage),
+            ),
+          signal,
+          report,
+        );
       },
     };
   }

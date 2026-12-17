@@ -1,0 +1,144 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  type CaptureRedactor,
+  createCapture,
+  type OperationalCollector,
+  staticPolicy,
+} from '@inferlab/infereval-capture';
+import type { OperationalParent } from '@inferlab/infereval-capture/shared';
+import { createSpoolCollector } from '@inferlab/infereval-capture/node';
+import type { CaptureRun, EvaluationCapture } from '../../ports/evaluation-capture.ts';
+
+export interface EvaluationScope {
+  tenantId: string;
+  spaceId: string;
+}
+
+export function spoolCollector(options: {
+  directory: string;
+  payload: 'metadata' | 'filtered';
+  revision: string;
+  scope: EvaluationScope;
+}): OperationalCollector {
+  return createSpoolCollector({
+    enabled: true,
+    directory: options.directory,
+    payload: options.payload,
+    revision: options.revision,
+    retention_hours: 24 * 7,
+    max_events: 100_000,
+    max_bytes: 500_000_000,
+    max_event_bytes: 65_536,
+    max_queue: 256,
+    writer_wait_ms: 1000,
+    writer_batch_events: 32,
+    scopes: [
+      { app: 'inferagent', company_id: options.scope.tenantId, space_id: options.scope.spaceId },
+    ],
+  });
+}
+
+export function capturePolicy(mode: 'metadata' | 'filtered', revision: string) {
+  return staticPolicy({ revision, apps: { inferagent: mode } });
+}
+
+export function createEvaluationCapture(options: {
+  collector: OperationalCollector;
+  policy: ReturnType<typeof capturePolicy>;
+  scope: EvaluationScope;
+  owner: string;
+  redact?: CaptureRedactor;
+}): EvaluationCapture {
+  const owner = `opaque:${createHash('sha256').update(options.owner).digest('hex').slice(0, 32)}`;
+  const capture = createCapture({
+    app: 'inferagent',
+    runtime: 'pi',
+    collector: options.collector,
+    policy: options.policy,
+    ...(options.redact ? { redact: options.redact } : {}),
+  });
+  const calls = new AsyncLocalStorage<{ run: CaptureRun; callId: string }>();
+  async function run(input: Parameters<EvaluationCapture['run']>[0]): Promise<CaptureRun> {
+    const source = await capture.source(
+      { tenantId: options.scope.tenantId, spaceId: options.scope.spaceId },
+      input.entrypoint,
+      { owner_id: owner, ...input.native },
+    );
+    const session = capture.session(source, {
+      runId: input.runId,
+      episodeId: input.episodeId,
+      ...(input.parent ? { parent: input.parent as OperationalParent } : {}),
+      ...(input.resumed ? { resumed: { reason: input.resumed } } : {}),
+    });
+    return {
+      runId: session.runId,
+      episodeId: session.episodeId,
+      recording: session.recording,
+      catalog: (tools) => session.catalog(tools),
+      model: (operation, request) => session.model(operation, request),
+      tool: session.tool,
+      approval: {
+        requested: (callId, name, args, actionId) =>
+          session.approval.requested(callId, name, args, { link: { action_id: actionId } }),
+        answered: (callId, decision, actionId) =>
+          session.approval.answered(callId, decision, {
+            link: { action_id: actionId, origin_call_id: callId, origin_run_id: session.runId },
+          }),
+      },
+      action: (kind, callId, actionId, payload) =>
+        session.emit(
+          kind === 'committed' ? 'action.committed' : 'action.unknown',
+          payload,
+          {
+            call_id: callId,
+            action_id: actionId,
+            origin_call_id: callId,
+            origin_run_id: session.runId,
+          },
+          { key: `action:${actionId}` },
+        ),
+      delegate: (callId, child) =>
+        session.delegate(callId, child as Parameters<typeof session.delegate>[1]),
+      delegated: (callId, payload) =>
+        session.emit(
+          'delegation.result',
+          payload,
+          { call_id: callId },
+          { key: `delegation:${callId}` },
+        ),
+      cancelled: (reason) => session.emit('cancellation.observed', { reason }),
+      terminal: (status, payload) => session.terminal(status, payload),
+      seal: () => session.seal(),
+    };
+  }
+  return {
+    run,
+    within: (value, callId, work) => calls.run({ run: value, callId }, work),
+    current: () => calls.getStore(),
+    async model(operation, entrypoint, request, invoke, modelOptions) {
+      const active = calls.getStore();
+      const id = randomUUID();
+      const owner =
+        active?.run ??
+        (await run({ entrypoint, runId: id, episodeId: id, native: {} }).catch(() => undefined));
+      const step = owner?.model(operation, { task: entrypoint, ...request });
+      let status = 'model_failed';
+      try {
+        const result = await invoke();
+        step?.completed(modelOptions?.privateOutput ? {} : { output: result });
+        status = 'model_returned';
+        return result;
+      } catch (error) {
+        step?.failed(error);
+        throw error;
+      } finally {
+        if (!active) {
+          owner?.terminal(status);
+          owner?.seal();
+        }
+      }
+    },
+    flush: () => capture.flush(),
+  };
+}

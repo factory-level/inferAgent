@@ -126,6 +126,20 @@ Nod never generates a replacement when encrypted data already exists. Restore th
 Saved credentials can't be read without it. Keep a copy somewhere safe, outside the repository.
 :::
 
+## Evaluation evidence
+
+Nod can record its agent runs as InferEval evidence (`operational-event.v1`): model steps, tool calls, approvals, delegations and each run's outcome. It is off unless you set all three of `INFEREVAL_CAPTURE`, `INFERLAB_TENANT_ID` and `INFERLAB_SPACE_ID`. If the tenant or Space is missing, nothing is recorded.
+
+| Variable                      | What it does                                                                                                 | Default                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `INFEREVAL_CAPTURE`           | `metadata` records event kinds and ids without payloads. `filtered` also records bounded, filtered payloads. | Unset: off                |
+| `INFERLAB_TENANT_ID`          | The InferLab tenant that runs are recorded under.                                                            | Unset                     |
+| `INFERLAB_SPACE_ID`           | The InferLab Space that runs are recorded under. Also used by shared InferLab sign-in.                       | Unset                     |
+| `INFEREVAL_CAPTURE_DIRECTORY` | An absolute, private folder for the evidence files.                                                          | `NOD_DATA_ROOT/infereval` |
+| `INFEREVAL_CAPTURE_REVISION`  | The policy revision written into each event.                                                                 | `inferagent-local-<mode>` |
+
+Evidence stays in that folder on your machine and is kept for 7 days. A full folder, an unwritable folder or a missing `flock` command stops recording, not your work. See [Privacy](/trust/privacy/#evaluation-evidence).
+
 ## Channels
 
 Leave every variable for a channel blank or unset to manage it in **Channels**. The app checks your account and saves its settings encrypted.

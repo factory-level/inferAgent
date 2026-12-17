@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GatekeeperTools } from '../ports/gatekeeper.ts';
+import type { EvaluationCapture } from '../ports/evaluation-capture.ts';
 
 const input = z.object({
   connectionId: z.enum(['inferos:inferlab', 'inferos:infercrm']),
@@ -12,6 +13,7 @@ const input = z.object({
 export function createGatekeeperExecution(
   tools: GatekeeperTools | undefined,
   admit: () => Promise<void>,
+  capture?: EvaluationCapture,
 ) {
   const epoch = randomUUID();
   const approval = input.extend({ gatekeeperEpoch: z.literal(epoch) });
@@ -31,7 +33,16 @@ export function createGatekeeperExecution(
     async execute(args: Record<string, unknown>, signal?: AbortSignal) {
       const request = await validate(args);
       signal?.throwIfAborted();
-      return tools!.call(request.connectionId, request.tool, request.input, signal);
+      const at = capture?.current();
+      at?.run.delegate(at.callId, { app: 'inferos', runtime: 'gatekeeper' });
+      try {
+        const result = await tools!.call(request.connectionId, request.tool, request.input, signal);
+        at?.run.delegated(at.callId, { status: 'succeeded', connection: request.connectionId });
+        return result;
+      } catch (error) {
+        at?.run.delegated(at.callId, { status: 'failed', connection: request.connectionId });
+        throw error;
+      }
     },
   };
 }

@@ -58,3 +58,25 @@ export const inferlabAuth = process.env.INFERLAB_AUTH_ORIGIN
       spaceId: z.uuid().parse(process.env.INFERLAB_SPACE_ID),
     }
   : undefined;
+
+const captureMode = z.enum(['metadata', 'filtered']);
+export const evaluationCapture = process.env.INFEREVAL_CAPTURE
+  ? (() => {
+      const mode = captureMode.parse(process.env.INFEREVAL_CAPTURE);
+      const scope = z
+        .object({ tenantId: z.string().min(1).max(512), spaceId: z.uuid() })
+        .safeParse({
+          tenantId: process.env.INFERLAB_TENANT_ID,
+          spaceId: process.env.INFERLAB_SPACE_ID,
+        });
+      if (!scope.success) return undefined;
+      return {
+        mode,
+        revision: process.env.INFEREVAL_CAPTURE_REVISION || `inferagent-local-${mode}`,
+        directory: resolve(
+          process.env.INFEREVAL_CAPTURE_DIRECTORY || resolve(dataRoot, 'infereval'),
+        ),
+        scope: scope.data,
+      };
+    })()
+  : undefined;
