@@ -4381,5 +4381,37 @@ test('InferEval capture keeps private memory out and records nothing for an unad
     assert.ok(
       !JSON.stringify(events.filter((event) => event.kind.startsWith('tool.'))).includes(secret),
     );
+    const requestId = randomUUID();
+    const before = events.length;
+    assert.deepEqual(
+      await capture.model(
+        'structured-draft',
+        'memory.curator',
+        { prompt: secret },
+        async (track) => {
+          track({
+            id: randomUUID(),
+            status: 'succeeded',
+            provider: 'synthetic',
+            model: 'synthetic',
+            costUsd: 0.002,
+            inputTokens: 9,
+          } as ProviderUsageEvent);
+          return { text: secret };
+        },
+        { privateOutput: true, requestId },
+      ),
+      { text: secret },
+    );
+    await capture.flush();
+    const curated = events.slice(before);
+    assert.ok(!JSON.stringify(curated).includes(secret));
+    const response = curated.find((event) => event.kind === 'model.response');
+    assert.ok(response);
+    assert.equal(response.correlation.model_request_id, requestId);
+    assert.equal(
+      (response.payload as { price?: { amount_usd?: number } }).price?.amount_usd,
+      0.002,
+    );
   }
 });

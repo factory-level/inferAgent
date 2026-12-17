@@ -179,6 +179,7 @@ export function createEvaluationCapture(options: {
           async () => usage,
           {
             ...(requested ? { requested } : {}),
+            ...(usage.id ? { requestId: usage.id } : {}),
             completion: billedCompletion,
           },
         )
@@ -263,7 +264,7 @@ export function createEvaluationCapture(options: {
     current: () => calls.getStore(),
     async model(operation, entrypoint, request, invoke, modelOptions) {
       const active = calls.getStore();
-      if (!active && !modelOptions?.privateOutput) {
+      if (!active) {
         const source = await sourceFor(entrypoint, {}).catch(() => undefined);
         if (source) {
           const usages: CaptureUsage[] = [];
@@ -273,7 +274,11 @@ export function createEvaluationCapture(options: {
               operation,
               () => ({ task: entrypoint, ...request }),
               () => invoke((usage) => usages.push(usage)),
-              { completion: () => (usages[0] ? billedCompletion(usages[0]) : {}) },
+              {
+                completion: () => (usages[0] ? billedCompletion(usages[0]) : {}),
+                ...(modelOptions?.privateOutput ? { content: 'omit' as const } : {}),
+                ...(modelOptions?.requestId ? { requestId: modelOptions.requestId } : {}),
+              },
             );
             for (const usage of usages.slice(1)) await billed(entrypoint, operation, usage);
             return result;
