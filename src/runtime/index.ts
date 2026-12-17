@@ -273,6 +273,7 @@ function withFolders(session: WorkspaceSession, path: string, folders: string[])
 
 function captureModel(run: CaptureRun | undefined, request: () => Record<string, unknown>) {
   let step: CaptureModelStep | undefined;
+  let ref: string | undefined;
   let first = true;
   const close = () => {
     step?.completed();
@@ -284,13 +285,15 @@ function captureModel(run: CaptureRun | undefined, request: () => Record<string,
       if (!run?.recording) return;
       if (event.type === 'turn_start') {
         close();
-        step = run.model('agent-step', first ? request() : {}, event.requested);
+        step = run.model('agent-step', first ? request() : {}, event.requested, event.requestRef);
+        ref = event.requestRef;
         first = false;
       } else if (event.type === 'text_delta') step?.delta(event.text);
       else if (event.type === 'model_usage') {
-        if (step) step.completed({ usage: event, finish_reason: event.status ?? 'succeeded' });
-        else run.billed('agent-step', {}, event);
-        step = undefined;
+        if (step && event.requestRef === ref) {
+          step.completed({ usage: event, finish_reason: event.status ?? 'succeeded' });
+          step = undefined;
+        } else run.billed('agent-step', {}, { ...event, id: event.requestRef ?? event.id });
       } else if (event.type === 'error') {
         step?.failed(Object.assign(new Error('model_failed'), event.failure ?? {}));
         step = undefined;

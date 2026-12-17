@@ -14,6 +14,7 @@ export interface CaptureModel {
 }
 
 export interface CaptureUsage extends CaptureModel {
+  id?: string;
   status?: string;
   costUsd?: number | null;
   estimateUsd?: number | null;
@@ -31,6 +32,7 @@ export interface CaptureRun {
     operation: CaptureOperation,
     request: Record<string, unknown>,
     requested?: CaptureModel,
+    requestId?: string,
   ): CaptureModelStep;
   billed(operation: CaptureOperation, request: Record<string, unknown>, usage: CaptureUsage): void;
   tool: {
@@ -82,7 +84,7 @@ export interface EvaluationCapture {
     entrypoint: string,
     request: Record<string, unknown>,
     invoke: (usage: (value: CaptureUsage) => void) => Promise<T>,
-    options?: { privateOutput?: boolean },
+    options?: { privateOutput?: boolean; requestId?: string },
   ): Promise<T>;
   billed(entrypoint: string, operation: CaptureOperation, usage: CaptureUsage): Promise<void>;
   flush(): Promise<boolean>;

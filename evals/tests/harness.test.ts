@@ -3288,12 +3288,49 @@ test('persisted background sessions and child captures count each request and to
       .map((message) => JSON.stringify({ type: 'message', timestamp: new Date(2), message }))
       .join('\n'),
   );
-  const ledger: Array<{ cost_usd: number | null; details: Record<string, number> }> = [
-    { cost_usd: 0.1, details: { inputTokens: 1, outputTokens: 2 } },
-    { cost_usd: 0.2, details: { inputTokens: 3, outputTokens: 4 } },
-    { cost_usd: 0.4, details: { inputTokens: 5, outputTokens: 6 } },
-    { cost_usd: 0.8, details: { cacheReadTokens: 7, cacheWriteTokens: 8 } },
+  const ledger: Array<{
+    id: string;
+    run_id: string | null;
+    cost_usd: number | null;
+    details: Record<string, number | string>;
+  }> = [
+    {
+      id: 'request-background',
+      run_id: 'background',
+      cost_usd: 0.1,
+      details: { inputTokens: 1, outputTokens: 2 },
+    },
+    {
+      id: 'request-child',
+      run_id: 'child',
+      cost_usd: 0.2,
+      details: { inputTokens: 3, outputTokens: 4 },
+    },
+    {
+      id: 'request-chat',
+      run_id: 'chat',
+      cost_usd: 0.4,
+      details: { inputTokens: 5, outputTokens: 6 },
+    },
+    {
+      id: 'request-resumed',
+      run_id: 'resumed',
+      cost_usd: 0.8,
+      details: { cacheReadTokens: 7, cacheWriteTokens: 8 },
+    },
   ];
+  const lateWarm = {
+    id: 'late-cache-warm',
+    run_id: null,
+    cost_usd: 0.05,
+    details: { operation: 'cache_warm', cacheReadTokens: 900 },
+  };
+  const otherAttempt = {
+    id: 'other-attempt-request',
+    run_id: 'other-attempt',
+    cost_usd: 3,
+    details: { inputTokens: 40 },
+  };
   t.mock.timers.enable({ apis: ['Date'], now: 0 });
   const fixture = evidenceFixture();
   const runs = {
@@ -3340,8 +3377,23 @@ test('persisted background sessions and child captures count each request and to
     runs[run].billed(
       'agent-step',
       {},
-      { status: 'succeeded', provider: 'fixture', model: 'fixture', costUsd, ...tokens },
+      {
+        id: `request-${run}`,
+        status: 'succeeded',
+        provider: 'fixture',
+        model: 'fixture',
+        costUsd,
+        ...tokens,
+      },
     );
+  const warm = {
+    status: 'succeeded',
+    provider: 'fixture',
+    model: 'fixture',
+    costUsd: 0.05,
+    cacheReadTokens: 900,
+  };
+  await fixture.capture.billed('pi.cache_warm', 'chat', warm);
   for (const [runId, instruction] of [
     ['background', '{"mode":"conversation"}'],
     ['resumed', 'Continue background'],
@@ -3355,53 +3407,55 @@ test('persisted background sessions and child captures count each request and to
       query: async (sql: string) => ({
         rows: sql.includes('SELECT m.cost_usd,m.details')
           ? ledger
-          : sql.includes('FROM turns')
-            ? [
-                {
-                  id: 'background',
-                  background: true,
-                  source: 'event',
-                  status: 'succeeded',
-                  started_at: new Date(0),
-                },
-                {
-                  id: 'resumed',
-                  background: true,
-                  source: 'event',
-                  status: 'succeeded',
-                  started_at: new Date(4),
-                },
-                {
-                  id: 'chat',
-                  background: false,
-                  source: 'user',
-                  status: 'succeeded',
-                  started_at: new Date(2),
-                },
-              ]
-            : sql.includes('FROM messages')
+          : sql.includes('SELECT id,run_id,cost_usd,details FROM model_usage')
+            ? [...ledger, lateWarm, otherAttempt]
+            : sql.includes('FROM turns')
               ? [
-                  { role: 'user', text: 'Check today.', created_at: '2026-10-22T21:40:00Z' },
                   {
-                    role: 'assistant',
-                    turn_id: 'chat',
-                    text: 'The call has ended.',
-                    created_at: '2026-10-22T21:41:00Z',
-                    presentation: { type: 'booking', title: 'Synthetic booking' },
+                    id: 'background',
+                    background: true,
+                    source: 'event',
+                    status: 'succeeded',
+                    started_at: new Date(0),
+                  },
+                  {
+                    id: 'resumed',
+                    background: true,
+                    source: 'event',
+                    status: 'succeeded',
+                    started_at: new Date(4),
+                  },
+                  {
+                    id: 'chat',
+                    background: false,
+                    source: 'user',
+                    status: 'succeeded',
+                    started_at: new Date(2),
                   },
                 ]
-              : sql.includes('FROM artifacts')
-                ? [{ id: 'original-image', thread_id: 'chat' }]
-                : sql.includes('FROM approvals')
-                  ? [
-                      {
-                        turn_id: 'background',
-                        action: 'GMAIL_SEND_EMAIL',
-                        status: 'expired',
-                        args: {},
-                      },
-                    ]
-                  : [],
+              : sql.includes('FROM messages')
+                ? [
+                    { role: 'user', text: 'Check today.', created_at: '2026-10-22T21:40:00Z' },
+                    {
+                      role: 'assistant',
+                      turn_id: 'chat',
+                      text: 'The call has ended.',
+                      created_at: '2026-10-22T21:41:00Z',
+                      presentation: { type: 'booking', title: 'Synthetic booking' },
+                    },
+                  ]
+                : sql.includes('FROM artifacts')
+                  ? [{ id: 'original-image', thread_id: 'chat' }]
+                  : sql.includes('FROM approvals')
+                    ? [
+                        {
+                          turn_id: 'background',
+                          action: 'GMAIL_SEND_EMAIL',
+                          status: 'expired',
+                          args: {},
+                        },
+                      ]
+                    : [],
       }),
     },
     request: async () => Response.json({ notes: [], archive: [] }),
@@ -3475,15 +3529,27 @@ test('persisted background sessions and child captures count each request and to
   assert.deepEqual(run.modelErrors, ['Model request failed (Error).']);
   assert.deepEqual(run.acknowledgement, { turnsWithTools: 1, acknowledged: 1 });
   ledger[0].cost_usd = null;
-  await assert.rejects(read(), /Evidence cost disagrees with the model_usage ledger/);
+  await assert.rejects(
+    read(),
+    /Evidence cost disagrees with the model_usage ledger: request request-background: evidence 3 token\(s\), 0\.100000000 USD; ledger 3 token\(s\), unpriced USD\./,
+  );
   ledger[0].cost_usd = 0.1;
   ledger[0].details.inputTokens = 2;
   await assert.rejects(
     read(),
-    /evidence 4 request\(s\), 36 token\(s\).*ledger 4 request\(s\), 37 token\(s\)/,
+    /request request-background: evidence 3 token\(s\).*ledger 4 token\(s\)/,
   );
   ledger[0].details.inputTokens = 1;
+  ledger.push({ id: 'unseen', run_id: 'chat', cost_usd: 0.3, details: { inputTokens: 1 } });
+  await assert.rejects(read(), /ledger request unseen is missing from the evidence/);
+  ledger.pop();
+  const [dropped] = ledger.splice(2, 1);
+  await assert.rejects(read(), /request request-chat is missing from the ledger/);
+  ledger.splice(2, 0, dropped!);
+  assert.equal((await read()).usage.costUsd, 1.5);
   ledger.push({
+    id: 'later',
+    run_id: 'chat',
     cost_usd: 0.25,
     details: { inputTokens: 10, outputTokens: 2 },
   });

@@ -197,12 +197,22 @@ export function createEvaluationCapture(options: {
       episodeId: session.episodeId,
       recording: session.recording,
       catalog: (tools) => session.catalog(tools),
-      model: (operation, request, requested) =>
-        observed(session.model(operation, request, requested ? { requested } : undefined)),
+      model: (operation, request, requested, requestId) =>
+        observed(
+          session.model(operation, request, {
+            ...(requested ? { requested } : {}),
+            ...(requestId ? { requestId } : {}),
+          }),
+        ),
       billed: (operation, request, usage) => {
         const requested = modelOf(usage);
         settle(
-          observed(session.model(operation, request, requested ? { requested } : undefined)),
+          observed(
+            session.model(operation, request, {
+              ...(requested ? { requested } : {}),
+              ...(usage.id ? { requestId: usage.id } : {}),
+            }),
+          ),
           usage,
         );
       },
@@ -290,9 +300,14 @@ export function createEvaluationCapture(options: {
         'result' in settled && !modelOptions?.privateOutput ? settled.result : undefined;
       const [first, ...rest] = usages;
       const opening = { task: entrypoint, ...request };
-      if (first) settle(owner?.model(operation, opening, modelOf(first)), first, output);
+      if (first)
+        settle(
+          owner?.model(operation, opening, modelOf(first), modelOptions?.requestId),
+          first,
+          output,
+        );
       else {
-        const step = owner?.model(operation, opening);
+        const step = owner?.model(operation, opening, undefined, modelOptions?.requestId);
         if ('error' in settled) step?.failed(settled.error);
         else step?.completed(output === undefined ? {} : { output });
       }

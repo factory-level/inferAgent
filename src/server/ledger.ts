@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { logFailure } from './failure-log.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FastifyInstance } from 'fastify';
@@ -303,12 +304,31 @@ export function createLedger({
     operation: 'classification' | 'structured-draft',
     entrypoint: string,
     request: Record<string, unknown>,
-    invoke: (usage: (value: ProviderUsageEvent) => void) => Promise<T>,
+    invoke: (track: (value: ProviderUsageEvent) => ProviderUsageEvent) => Promise<T>,
     privateOutput = false,
-  ) =>
-    capture
-      ? capture.model(operation, entrypoint, request, invoke, { privateOutput })
-      : invoke(() => {});
+  ) => {
+    const requestId = randomUUID();
+    let stamped = false;
+    const stamp = (value: ProviderUsageEvent) => {
+      if (stamped) return value;
+      stamped = true;
+      return { ...value, requestRef: requestId };
+    };
+    return capture
+      ? capture.model(
+          operation,
+          entrypoint,
+          request,
+          (observe) =>
+            invoke((value) => {
+              const tracked = stamp(value);
+              observe(tracked);
+              return tracked;
+            }),
+          { privateOutput, requestId },
+        )
+      : invoke(stamp);
+  };
   const privateTasks = new Set(['reflect', 'remember', 'recall', 'style', 'skill', 'brief']);
   const activeTurn = new AsyncLocalStorage<{ id: string; automatic: boolean }>();
   const pastLimit = new AsyncLocalStorage<true>();
@@ -656,9 +676,9 @@ export function createLedger({
                   durationMs: 0,
                   ...value,
                 };
-                record(usage);
-                observe(usage);
-                activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage });
+                const tracked = observe(usage);
+                record(tracked);
+                activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage: tracked });
                 report?.(value);
               }),
             privateTasks.has(request.task),
@@ -709,11 +729,7 @@ export function createLedger({
               'classification',
               `decision.${request.question.name}`,
               { question: request.question.name, input: request.input },
-              (observe) =>
-                base.check(request, signal, (value) => {
-                  usage(value);
-                  observe(value);
-                }),
+              (observe) => base.check(request, signal, (value) => usage(observe(value))),
             ),
           signal,
           report,

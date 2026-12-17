@@ -13,6 +13,8 @@ import {
   assertComplete,
   assertLedgerAgrees,
   evidenceCost,
+  type LedgerRow,
+  pricedRequests,
   evidenceRuns,
   evidenceTools,
   joinInstructions,
@@ -270,27 +272,17 @@ export async function collectUsage(pool: Stack['pool']): Promise<Run['usage']> {
   };
 }
 
-export function ledgerTotals(usage: Run['usage']) {
-  const amounts = (usage.requests ?? []).map((request) =>
-    request.status === 'cancelled' ? null : (request.costUsd ?? null),
-  );
-  return {
-    calls: usage.modelCalls,
-    tokens: usage.tokens,
-    costUsd:
-      amounts.length && amounts.every((amount) => amount !== null)
-        ? amounts.reduce<number>((total, amount) => total + amount!, 0)
-        : null,
-  };
+async function checkedEvidence(stack: Stack) {
+  await stack.flushEvidence();
+  assertComplete(stack.evidence);
+  const { rows } = await stack.pool.query('SELECT id,run_id,cost_usd,details FROM model_usage');
+  assertLedgerAgrees(pricedRequests(stack.evidence), rows as LedgerRow[]);
 }
 
 export async function measuredUsage(stack: Stack): Promise<Run['usage']> {
-  await stack.flushEvidence();
-  assertComplete(stack.evidence);
+  await checkedEvidence(stack);
   const evidence = evidenceCost(stack.evidence);
-  const ledger = await collectUsage(stack.pool);
-  assertLedgerAgrees(evidence, ledgerTotals(ledger));
-  const { budgetCostUsd, ...detail } = ledger;
+  const { budgetCostUsd, ...detail } = await collectUsage(stack.pool);
   return {
     ...detail,
     tokens: evidence.tokens,
@@ -301,22 +293,8 @@ export async function measuredUsage(stack: Stack): Promise<Run['usage']> {
 }
 
 export async function measuredSpend(stack: Stack, since?: Date) {
-  const { rows } = await stack.pool.query(
-    `SELECT coalesce(sum(coalesce(cost_usd,(details->>'estimateUsd')::float8,0)),0)::float AS cost, count(*)::int AS calls,
-            coalesce(sum(coalesce((details->>'inputTokens')::bigint,0)+coalesce((details->>'outputTokens')::bigint,0)+coalesce((details->>'cacheReadTokens')::bigint,0)+coalesce((details->>'cacheWriteTokens')::bigint,0)),0)::float AS tokens,
-            count(*) FILTER (WHERE details::text LIKE '%"compaction"%')::int AS compactions,
-            count(*) FILTER (WHERE details->>'status'='succeeded' AND coalesce(cost_usd,(details->>'estimateUsd')::float8,0)=0)::int AS unpriced
-     FROM model_usage WHERE $1::timestamptz IS NULL OR created_at>=$1`,
-    [since ?? null],
-  );
-  const ledger = rows[0] as { cost: number; calls: number; tokens: number };
-  await stack.flushEvidence();
-  assertComplete(stack.evidence);
+  await checkedEvidence(stack);
   const evidence = evidenceCost(stack.evidence, since);
-  assertLedgerAgrees(
-    { calls: evidence.calls, tokens: evidence.tokens, costUsd: evidence.spentUsd },
-    { calls: ledger.calls, tokens: ledger.tokens, costUsd: ledger.cost },
-  );
   return {
     cost: evidence.spentUsd,
     calls: evidence.calls,

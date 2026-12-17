@@ -52,7 +52,12 @@ import {
 import { redactEvaluationPayload } from '../src/server/evaluation-capture.ts';
 import { createLedger } from '../src/server/ledger.ts';
 import type { EvaluationCapture } from '../src/ports/evaluation-capture.ts';
-import { assertLedgerAgrees, evidenceCost } from '../evals/src/evidence.ts';
+import {
+  assertLedgerAgrees,
+  evidenceCost,
+  type LedgerRow,
+  pricedRequests,
+} from '../evals/src/evidence.ts';
 import {
   inlineAppResult,
   privateEmailResult,
@@ -4051,7 +4056,8 @@ function evaluationFixture(scope: EvaluationScope, admitted: EvaluationScope = s
 
 function modelStep(emit: (event: AgentEvent) => void, text?: string) {
   const { answered, price } = CANONICAL_WORKLOAD.completion;
-  emit({ type: 'turn_start', requested: answered });
+  const requestRef = randomUUID();
+  emit({ type: 'turn_start', requested: answered, requestRef });
   if (text) {
     emit({ type: 'message_start' });
     emit({ type: 'text_delta', text });
@@ -4072,6 +4078,7 @@ function modelStep(emit: (event: AgentEvent) => void, text?: string) {
     pricingSignature: price.pricing_signature,
     costSource: 'sdk_estimate',
     createdAt: new Date().toISOString(),
+    requestRef,
   });
   if (text) {
     emit({ type: 'message_end', status: 'succeeded' });
@@ -4188,26 +4195,61 @@ test(
       tenantId: 'synthetic-tenant',
       spaceId: randomUUID(),
     });
-    await canonicalWorkload(capture, (agent) => ledger.agent(agent));
+    const usage = (operation: string, costUsd: number) =>
+      ({
+        id: randomUUID(),
+        provider: 'synthetic',
+        model: 'synthetic',
+        category: 'agent',
+        operation,
+        status: 'succeeded',
+        durationMs: 1,
+        inputTokens: 5,
+        cacheReadTokens: 50,
+        costUsd,
+      }) as ProviderUsageEvent;
+    await canonicalWorkload(capture, (agent) =>
+      ledger.agent({
+        ...agent,
+        open: async (options) => {
+          const opened = await agent.open(options);
+          return {
+            ...opened,
+            prompt: async (...request: Parameters<typeof opened.prompt>) => {
+              options.onEvent({ type: 'provider_usage', usage: usage('cache_warm', 0.002) });
+              await opened.prompt(...request);
+              options.onEvent({ type: 'provider_usage', usage: usage('compaction', 0.003) });
+              options.onEvent({ type: 'provider_usage', usage: usage('cache_warm', 0.004) });
+            },
+          };
+        },
+      }),
+    );
     await ledger.flush();
     assert.ok(await capture.flush());
-    assertConformance(events);
-    const recorded = (
-      await pool.query<{ calls: number; tokens: number; cost: number }>(
-        `SELECT count(*)::int AS calls,
-          coalesce(sum(coalesce((details->>'inputTokens')::int,0)+coalesce((details->>'outputTokens')::int,0)+coalesce((details->>'cacheReadTokens')::int,0)+coalesce((details->>'cacheWriteTokens')::int,0)),0)::int AS tokens,
-          sum(cost_usd)::float AS cost FROM model_usage`,
-      )
-    ).rows[0]!;
-    const evidence = evidenceCost(events as unknown as OperationalEvent[]);
-    assert.equal(evidence.calls, 2);
-    assertLedgerAgrees(evidence, {
-      calls: recorded.calls,
-      tokens: recorded.tokens,
-      costUsd: recorded.cost,
-    });
+    assertConformance(events.filter((event) => event.run_id === events[0]!.run_id));
+    const { rows } = await pool.query<LedgerRow>(
+      'SELECT id,run_id::text,cost_usd,details FROM model_usage',
+    );
+    assert.equal(rows.filter((row) => row.details.operation === 'cache_warm').length, 2);
+    const requests = pricedRequests(events as unknown as OperationalEvent[]);
+    assert.equal(requests.length, 3);
+    assert.ok(
+      events.some(
+        (event) =>
+          event.kind === 'model.request' &&
+          (event.payload as { task?: unknown }).task === 'pi.cache_warm',
+      ),
+    );
+    assertLedgerAgrees(requests, rows);
+    assert.equal(
+      evidenceCost(events as unknown as OperationalEvent[]).costUsd?.toFixed(5),
+      '0.00384',
+    );
+    const priced = rows.find((row) => row.details.operation !== 'cache_warm')!;
+    priced.cost_usd = (priced.cost_usd ?? 0) + 0.01;
     assert.throws(
-      () => assertLedgerAgrees(evidence, { ...recorded, costUsd: recorded.cost + 0.01 }),
+      () => assertLedgerAgrees(requests, rows),
       /disagrees with the model_usage ledger/,
     );
   },

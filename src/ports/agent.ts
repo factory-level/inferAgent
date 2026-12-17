@@ -32,6 +32,7 @@ export interface ModelUsageObservation {
   pricingSignature?: string;
   costSource: 'sdk_estimate' | 'unavailable';
   createdAt: string;
+  requestRef?: string;
 }
 export type RuntimeObservation = (
   | { type: 'tool_start'; id: string; name: string; input: unknown; startedAt: string }
@@ -344,7 +345,11 @@ export interface Documentation {
 }
 export type AgentEvent =
   | { type: 'provider_usage'; usage: ProviderUsageEvent }
-  | { type: 'turn_start'; requested?: { provider: string; model: string } }
+  | {
+      type: 'turn_start';
+      requested?: { provider: string; model: string };
+      requestRef?: string;
+    }
   | { type: 'message_start' }
   | {
       type: 'message_end';

@@ -512,6 +512,12 @@ export function createPiAgent(options: {
       if (!access && !options.apiKey)
         throw new Error('Configure the selected model provider to enable the assistant.');
       let billing = (_provider: string, _model: string) => access?.method;
+      let requestRef: string | undefined;
+      const referenced = <T extends object>(usage: T) => {
+        const ref = requestRef;
+        requestRef = undefined;
+        return ref ? { ...usage, requestRef: ref } : usage;
+      };
       if (chain.some((item) => item.method === 'subscription')) {
         const observe = input.onEvent;
         input = {
@@ -721,7 +727,8 @@ export function createPiAgent(options: {
                 }),
               failed: (message) => {
                 const usage = observeUsage(message);
-                if (usage) input.onEvent({ ...usage, pricingSignature: usagePricing(message) });
+                if (usage)
+                  input.onEvent(referenced({ ...usage, pricingSignature: usagePricing(message) }));
               },
             })
           : undefined;
@@ -1365,9 +1372,11 @@ export function createPiAgent(options: {
         }
         if (event.type === 'turn_start') {
           const asked = session.model ?? model;
+          requestRef = randomUUID();
           input.onEvent({
             type: 'turn_start',
             requested: { provider: asked.provider, model: asked.id },
+            requestRef,
           });
         }
         if (event.type === 'tool_execution_start') toolArgs.set(event.toolCallId, event.args);
@@ -1453,7 +1462,8 @@ export function createPiAgent(options: {
           )
             settings.applyOverrides({ retry: { enabled: false }, compaction: { enabled: false } });
           const usage = observeUsage(event.message);
-          if (usage) input.onEvent({ ...usage, pricingSignature: usagePricing(event.message) });
+          if (usage)
+            input.onEvent(referenced({ ...usage, pricingSignature: usagePricing(event.message) }));
           if (event.message.stopReason === 'error')
             input.onEvent({
               type: 'error',

@@ -118,6 +118,24 @@ export interface EvidenceCost {
   compactions: number;
 }
 
+export interface PricedRequest {
+  id: string;
+  runId: string;
+  at: number;
+  task?: unknown;
+  finishReason: string;
+  tokens: number;
+  amountUsd: number | null;
+  spentUsd: number;
+}
+
+export interface LedgerRow {
+  id: string;
+  run_id: string | null;
+  cost_usd: number | null;
+  details: Record<string, unknown>;
+}
+
 interface Measured {
   finish_reason?: string;
   usage_observation?: {
@@ -129,60 +147,102 @@ interface Measured {
   price?: { amount_usd: number | null; estimate_usd?: number };
 }
 
-export function evidenceCost(events: readonly OperationalEvent[], since?: Date): EvidenceCost {
+const CACHE_WARM = 'pi.cache_warm';
+
+export function pricedRequests(events: readonly OperationalEvent[]): PricedRequest[] {
   const tasks = new Map<string, unknown>();
   for (const event of events)
     if (event.kind === 'model.request' && event.correlation.model_request_id)
       tasks.set(event.correlation.model_request_id, (event.payload as { task?: unknown }).task);
-  const billed = events.filter(
-    (event) =>
-      event.kind === 'model.response' &&
-      (event.payload as Measured).finish_reason !== undefined &&
-      (!since || Date.parse(event.observed_at) >= +since),
-  );
-  const measured = billed.map((event) => event.payload as Measured);
-  const amounts = measured.map((payload) =>
-    payload.finish_reason === 'cancelled' ? null : (payload.price?.amount_usd ?? null),
-  );
-  const spent = measured.map(
-    (payload) => payload.price?.amount_usd ?? payload.price?.estimate_usd ?? 0,
+  return events.flatMap((event) => {
+    const payload = event.payload as Measured;
+    const id = event.correlation.model_request_id;
+    if (
+      event.kind !== 'model.response' ||
+      payload.finish_reason === undefined ||
+      !id ||
+      tasks.get(id) === CACHE_WARM
+    )
+      return [];
+    const usage = payload.usage_observation ?? {};
+    return [
+      {
+        id,
+        runId: event.run_id,
+        at: Date.parse(event.observed_at),
+        task: tasks.get(id),
+        finishReason: payload.finish_reason,
+        tokens:
+          (usage.input_units ?? 0) +
+          (usage.output_units ?? 0) +
+          (usage.cache_read_units ?? 0) +
+          (usage.cache_write_units ?? 0),
+        amountUsd: payload.price?.amount_usd ?? null,
+        spentUsd: payload.price?.amount_usd ?? payload.price?.estimate_usd ?? 0,
+      },
+    ];
+  });
+}
+
+export function evidenceCost(events: readonly OperationalEvent[], since?: Date): EvidenceCost {
+  const requests = pricedRequests(events).filter((request) => !since || request.at >= +since);
+  const amounts = requests.map((request) =>
+    request.finishReason === 'cancelled' ? null : request.amountUsd,
   );
   return {
-    calls: billed.length,
-    tokens: measured.reduce((total, { usage_observation: usage = {} }) => {
-      const units = [
-        usage.input_units,
-        usage.output_units,
-        usage.cache_read_units,
-        usage.cache_write_units,
-      ];
-      return total + units.reduce<number>((sum, value) => sum + (value ?? 0), 0);
-    }, 0),
+    calls: requests.length,
+    tokens: requests.reduce((total, request) => total + request.tokens, 0),
     costUsd:
       amounts.length && amounts.every((amount) => amount !== null)
         ? amounts.reduce<number>((total, amount) => total + amount!, 0)
         : null,
-    spentUsd: spent.reduce((total, amount) => total + amount, 0),
-    unpriced: measured.filter(
-      (payload, index) => payload.finish_reason === 'succeeded' && spent[index] === 0,
+    spentUsd: requests.reduce((total, request) => total + request.spentUsd, 0),
+    unpriced: requests.filter(
+      (request) => request.finishReason === 'succeeded' && request.spentUsd === 0,
     ).length,
-    compactions: billed.filter(
-      (event) => tasks.get(event.correlation.model_request_id ?? '') === 'pi.compaction',
-    ).length,
+    compactions: requests.filter((request) => request.task === 'pi.compaction').length,
   };
 }
 
-export function assertLedgerAgrees(
-  evidence: Pick<EvidenceCost, 'calls' | 'tokens'> & { costUsd: number | null },
-  ledger: { calls: number; tokens: number; costUsd: number | null },
-) {
-  const cost = (value: number | null) => (value === null ? 'unpriced' : value.toFixed(9));
-  if (
-    evidence.calls !== ledger.calls ||
-    evidence.tokens !== ledger.tokens ||
-    cost(evidence.costUsd) !== cost(ledger.costUsd)
-  )
+const ledgerKey = (row: LedgerRow) =>
+  typeof row.details.requestRef === 'string' ? row.details.requestRef : row.id;
+
+const ledgerTokens = (row: LedgerRow) =>
+  ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'].reduce(
+    (sum, key) => sum + (Number(row.details[key]) || 0),
+    0,
+  );
+
+const usd = (value: number | null) => (value === null ? 'unpriced' : value.toFixed(9));
+
+export function assertLedgerAgrees(requests: readonly PricedRequest[], rows: readonly LedgerRow[]) {
+  const ids = new Map(requests.map((request) => [request.id, request]));
+  const runs = new Set(requests.map((request) => request.runId));
+  const ledger = new Map(
+    rows
+      .filter(
+        (row) =>
+          row.details.operation !== 'cache_warm' &&
+          (ids.has(ledgerKey(row)) || (row.run_id !== null && runs.has(row.run_id))),
+      )
+      .map((row) => [ledgerKey(row), row]),
+  );
+  const problems = [
+    ...requests.flatMap((request) => {
+      const row = ledger.get(request.id);
+      if (!row) return [`request ${request.id} is missing from the ledger`];
+      return ledgerTokens(row) !== request.tokens || usd(row.cost_usd) !== usd(request.amountUsd)
+        ? [
+            `request ${request.id}: evidence ${request.tokens} token(s), ${usd(request.amountUsd)} USD; ledger ${ledgerTokens(row)} token(s), ${usd(row.cost_usd)} USD`,
+          ]
+        : [];
+    }),
+    ...[...ledger.keys()]
+      .filter((key) => !ids.has(key))
+      .map((key) => `ledger request ${key} is missing from the evidence`),
+  ];
+  if (problems.length)
     throw new Error(
-      `Evidence cost disagrees with the model_usage ledger: evidence ${evidence.calls} request(s), ${evidence.tokens} token(s), ${cost(evidence.costUsd)} USD; ledger ${ledger.calls} request(s), ${ledger.tokens} token(s), ${cost(ledger.costUsd)} USD.`,
+      `Evidence cost disagrees with the model_usage ledger: ${problems.slice(0, 5).join('; ')}${problems.length > 5 ? `; and ${problems.length - 5} more` : ''}.`,
     );
 }
