@@ -288,8 +288,7 @@ function captureModel(run: CaptureRun | undefined, request: () => Record<string,
         first = false;
       } else if (event.type === 'text_delta') step?.delta(event.text);
       else if (event.type === 'model_usage') {
-        if (event.status === 'failed') step?.failed(new Error('model_failed'));
-        else step?.completed({ usage: event, finish_reason: event.status ?? 'succeeded' });
+        step?.completed({ usage: event, finish_reason: event.status ?? 'succeeded' });
         step = undefined;
       } else if (event.type === 'error') {
         step?.failed(Object.assign(new Error('model_failed'), event.failure ?? {}));
@@ -430,6 +429,27 @@ export function createAgentRuntime(dependencies: {
     const activeToolCalls = new Set<Promise<unknown>>();
     const runs = new Map<string, CaptureRun>();
     const guarded = new Set<string>();
+    const sealed = new Set<string>();
+    const billed = (run: CaptureRun | undefined, event: AgentEvent) => {
+      if (event.type !== 'provider_usage' || !dependencies.capture) return;
+      const { operation } = event.usage;
+      if (
+        operation === 'cache_warm' ||
+        ((operation === 'compaction' || operation === 'auxiliary') &&
+          (!run || sealed.has(run.runId)))
+      )
+        void dependencies.capture.billed(
+          `pi.${operation}`,
+          operation === 'compaction' ? 'structured-draft' : 'chat',
+          event.usage,
+        );
+      else if (operation === 'compaction' || operation === 'auxiliary')
+        run?.billed(
+          operation === 'compaction' ? 'structured-draft' : 'chat',
+          { task: `pi.${operation}` },
+          event.usage,
+        );
+    };
     const settled = (run: CaptureRun | undefined, event: AgentEvent) => {
       if (event.type !== 'tool_settled' || guarded.delete(event.callId) || !run?.recording) return;
       run.tool.called(event.callId, event.name, event.input);
@@ -1430,6 +1450,7 @@ export function createAgentRuntime(dependencies: {
               countUsage(event);
               childModel.observe(event);
               settled(childRun, event);
+              billed(childRun, event);
               if (event.type === 'message_start') {
                 draftText = '';
                 draftFresh = true;
@@ -1483,6 +1504,7 @@ export function createAgentRuntime(dependencies: {
           childModel.close();
           childRun?.terminal(completed ? 'succeeded' : stopped ? 'cancelled' : 'failed');
           childRun?.seal();
+          if (childRun) sealed.add(childRun.runId);
           delegation?.run.delegated(
             delegation.callId,
             completed ? 'succeeded' : stopped ? 'cancelled' : 'failed',
@@ -1702,6 +1724,7 @@ export function createAgentRuntime(dependencies: {
           countUsage(event);
           mainModel.observe(event);
           settled(runs.get(execution.runId), event);
+          billed(runs.get(execution.runId), event);
           if (
             finalDelivered &&
             ['message_start', 'text_delta', 'thinking', 'message_end', 'final'].includes(event.type)
@@ -1936,6 +1959,7 @@ export function createAgentRuntime(dependencies: {
           ...(waitingFor ? { waiting_for: waitingFor } : {}),
         });
         main?.seal();
+        if (main) sealed.add(main.runId);
         activeTurns.delete(context.turnId);
         if (!screened)
           await context

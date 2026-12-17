@@ -61,9 +61,13 @@ export function modelFailures(events: readonly OperationalEvent[]) {
       error_type?: unknown;
       error_status?: unknown;
     };
-    return event.kind === 'native.event' && payload.type === 'model.failed'
+    const failed =
+      (event.kind === 'native.event' && payload.type === 'model.failed') ||
+      (event.kind === 'model.response' &&
+        (event.payload as { finish_reason?: unknown }).finish_reason === 'failed');
+    return failed
       ? [
-          `Model request failed (${String(payload.error_type)}${payload.error_status ? ` ${String(payload.error_status)}` : ''}).`,
+          `Model request failed (${String(payload.error_type ?? 'failed')}${payload.error_status ? ` ${String(payload.error_status)}` : ''}).`,
         ]
       : [];
   });

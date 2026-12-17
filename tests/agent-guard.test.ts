@@ -1,3 +1,4 @@
+import type { ProviderUsageEvent } from '../src/ports/provider-usage.ts';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -4148,6 +4149,58 @@ test('InferEval capture records tool calls that Pi or the spending limit refuse 
       ['tool.requested', 'refused-call'],
       ['tool.denied', 'refused-call'],
     ],
+  );
+});
+
+test('InferEval capture prices every billed model request as its own model step', async () => {
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  const { capture, events } = evaluationFixture(scope);
+  const usage = (operation: string, status = 'succeeded') =>
+    ({
+      id: randomUUID(),
+      provider: 'synthetic',
+      model: 'synthetic',
+      category: 'agent',
+      operation,
+      status,
+      durationMs: 1,
+      inputTokens: 7,
+      outputTokens: 3,
+    }) as ProviderUsageEvent;
+  let turnId = '';
+  await fixture(
+    async (_tools, emit, options) => {
+      turnId = options.runId;
+      modelStep(emit);
+      emit({ type: 'provider_usage', usage: usage('compaction') });
+      emit({ type: 'provider_usage', usage: usage('cache_warm') });
+      emit({ type: 'provider_usage', usage: usage('classify') });
+      modelStep(emit, 'Done.');
+    },
+    {},
+    { capture },
+  );
+  await capture.model('classification', 'decision.synthetic', {}, async (report) => {
+    report(usage('decision'));
+    report(usage('decision', 'failed'));
+    return 'ok';
+  });
+  await capture.billed('speech.synthesize', 'chat', usage('synthesize'));
+  await capture.flush();
+  const priced = events.filter(
+    (event) =>
+      event.kind === 'model.response' &&
+      (event.payload as { usage_observation?: { status?: string } }).usage_observation?.status ===
+        'reported',
+  );
+  const entry = (event: (typeof events)[number]) => event.source.entrypoint;
+  assert.deepEqual(priced.filter((event) => event.run_id === turnId).length, 3);
+  assert.deepEqual(
+    priced
+      .filter((event) => event.run_id !== turnId)
+      .map(entry)
+      .sort(),
+    ['decision.synthetic', 'decision.synthetic', 'pi.cache_warm', 'speech.synthesize'],
   );
 });
 

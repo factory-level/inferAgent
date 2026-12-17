@@ -1,9 +1,15 @@
 export type CaptureDecision = 'approved' | 'declined' | 'expired' | 'cancelled';
 
+export type CaptureOperation = 'agent-step' | 'classification' | 'structured-draft' | 'chat';
+
 export interface CaptureModelStep {
   delta(text: string): void;
   completed(response?: { output?: unknown; usage?: unknown; finish_reason?: string }): void;
   failed(error: unknown): void;
+}
+
+export interface CaptureUsage {
+  status?: string;
 }
 
 export interface CaptureRun {
@@ -11,10 +17,8 @@ export interface CaptureRun {
   readonly episodeId: string;
   readonly recording: boolean;
   catalog(tools: Array<{ name: string; description?: string; input_schema?: unknown }>): void;
-  model(
-    operation: 'agent-step' | 'classification' | 'structured-draft',
-    request: Record<string, unknown>,
-  ): CaptureModelStep;
+  model(operation: CaptureOperation, request: Record<string, unknown>): CaptureModelStep;
+  billed(operation: CaptureOperation, request: Record<string, unknown>, usage: CaptureUsage): void;
   tool: {
     called(callId: string, name: string, args: unknown): void;
     result(callId: string, name: string, result: unknown): void;
@@ -63,8 +67,9 @@ export interface EvaluationCapture {
     operation: 'classification' | 'structured-draft',
     entrypoint: string,
     request: Record<string, unknown>,
-    invoke: () => Promise<T>,
+    invoke: (usage: (value: CaptureUsage) => void) => Promise<T>,
     options?: { privateOutput?: boolean },
   ): Promise<T>;
+  billed(entrypoint: string, operation: CaptureOperation, usage: CaptureUsage): Promise<void>;
   flush(): Promise<boolean>;
 }

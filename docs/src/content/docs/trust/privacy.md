@@ -106,7 +106,7 @@ For what Nod stores and for how long, see the [Security review guide](/trust/sec
 
 ## Evaluation evidence
 
-When the operator turns on [evaluation evidence](/deploy/configuration/#evaluation-evidence), Nod writes a record of each agent run to a private folder on the same machine: the tools it offered, each model step, each tool call and result, approvals and their decisions, and how the run ended. Nothing is sent anywhere. In `metadata` mode the records hold no message or tool content. In `filtered` mode they also hold bounded content, with credentials removed. Memory notes, memory tool results, sign-in steps and text typed into web pages are always left out. The owner id is stored only as a one-way hash.
+When the operator turns on [evaluation evidence](/deploy/configuration/#evaluation-evidence), Nod writes a record of each agent run to a private folder on the same machine: the tools it offered, each model step and its token usage, including trust checks, memory work, cache warming, speech and transcription, each tool call and result, approvals and their decisions, and how the run ended. Nothing is sent anywhere. In `metadata` mode the records hold no message or tool content. In `filtered` mode they also hold bounded content, with credentials removed. Memory notes, memory tool results, sign-in steps and text typed into web pages are always left out. The owner id is stored only as a one-way hash.
 
 ## What Nod sends to other services
 

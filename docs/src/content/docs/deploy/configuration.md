@@ -128,7 +128,7 @@ Saved credentials can't be read without it. Keep a copy somewhere safe, outside 
 
 ## Evaluation evidence
 
-Nod can record its agent runs as InferEval evidence (`operational-event.v1`): model steps, tool calls, approvals, delegations and each run's outcome. It is off unless you set all three of `INFEREVAL_CAPTURE`, `INFERLAB_TENANT_ID` and `INFERLAB_SPACE_ID`. If the tenant or Space is missing, nothing is recorded.
+Nod can record its agent runs as InferEval evidence (`operational-event.v1`): model steps with their token usage (every billed model request, speech and transcription included), tool calls, approvals, delegations and each run's outcome. It is off unless you set all three of `INFEREVAL_CAPTURE`, `INFERLAB_TENANT_ID` and `INFERLAB_SPACE_ID`. If the tenant or Space is missing, nothing is recorded.
 
 | Variable                      | What it does                                                                                                 | Default                   |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------- |

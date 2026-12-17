@@ -10,7 +10,19 @@ import {
 } from '@inferlab/infereval-capture';
 import type { OperationalEvent, OperationalParent } from '@inferlab/infereval-capture/shared';
 import { createSpoolCollector } from '@inferlab/infereval-capture/node';
-import type { CaptureRun, EvaluationCapture } from '../../ports/evaluation-capture.ts';
+import type {
+  CaptureModelStep,
+  CaptureRun,
+  CaptureUsage,
+  EvaluationCapture,
+} from '../../ports/evaluation-capture.ts';
+
+const settle = (step: CaptureModelStep | undefined, usage: CaptureUsage, output?: unknown) =>
+  step?.completed({
+    ...(output === undefined ? {} : { output }),
+    usage,
+    finish_reason: usage.status ?? 'succeeded',
+  });
 
 export type { OperationalEvent };
 
@@ -110,6 +122,7 @@ export function createEvaluationCapture(options: {
       recording: session.recording,
       catalog: (tools) => session.catalog(tools),
       model: (operation, request) => session.model(operation, request),
+      billed: (operation, request, usage) => settle(session.model(operation, request), usage),
       tool: session.tool,
       approval: {
         requested: (callId, name, args, actionId) =>
@@ -162,14 +175,20 @@ export function createEvaluationCapture(options: {
         active?.run ??
         (await run({ entrypoint, runId: id, episodeId: id, native: {} }).catch(() => undefined));
       const step = owner?.model(operation, { task: entrypoint, ...request });
+      const usages: CaptureUsage[] = [];
       let status = 'model_failed';
       try {
-        const result = await invoke();
-        step?.completed(modelOptions?.privateOutput ? {} : { output: result });
+        const result = await invoke((usage) => usages.push(usage));
+        const output = modelOptions?.privateOutput ? undefined : result;
+        if (usages.length) settle(step, usages[0], output);
+        else step?.completed(output === undefined ? {} : { output });
+        for (const usage of usages.slice(1)) owner?.billed(operation, { task: entrypoint }, usage);
         status = 'model_returned';
         return result;
       } catch (error) {
-        step?.failed(error);
+        if (usages.length) settle(step, usages[0]);
+        else step?.failed(error);
+        for (const usage of usages.slice(1)) owner?.billed(operation, { task: entrypoint }, usage);
         throw error;
       } finally {
         if (!active) {
@@ -177,6 +196,15 @@ export function createEvaluationCapture(options: {
           owner?.seal();
         }
       }
+    },
+    async billed(entrypoint, operation, usage) {
+      const id = randomUUID();
+      const owner = await run({ entrypoint, runId: id, episodeId: id, native: {} }).catch(
+        () => undefined,
+      );
+      owner?.billed(operation, { task: entrypoint }, usage);
+      owner?.terminal(usage.status === 'failed' ? 'model_failed' : 'model_returned');
+      owner?.seal();
     },
     flush: () => capture.flush(),
   };

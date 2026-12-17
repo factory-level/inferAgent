@@ -303,10 +303,12 @@ export function createLedger({
     operation: 'classification' | 'structured-draft',
     entrypoint: string,
     request: Record<string, unknown>,
-    invoke: () => Promise<T>,
+    invoke: (usage: (value: ProviderUsageEvent) => void) => Promise<T>,
     privateOutput = false,
   ) =>
-    capture ? capture.model(operation, entrypoint, request, invoke, { privateOutput }) : invoke();
+    capture
+      ? capture.model(operation, entrypoint, request, invoke, { privateOutput })
+      : invoke(() => {});
   const privateTasks = new Set(['reflect', 'remember', 'recall', 'style', 'skill', 'brief']);
   const activeTurn = new AsyncLocalStorage<{ id: string; automatic: boolean }>();
   const pastLimit = new AsyncLocalStorage<true>();
@@ -632,7 +634,7 @@ export function createLedger({
             privateTasks.has(request.task)
               ? { task: request.task }
               : { task: request.task, input: request.input },
-            () =>
+            (observe) =>
               base.curate(request, signal, (value) => {
                 const usage: ProviderUsageEvent = {
                   provider: value.provider ?? 'model',
@@ -655,6 +657,7 @@ export function createLedger({
                   ...value,
                 };
                 record(usage);
+                observe(usage);
                 activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage });
                 report?.(value);
               }),
@@ -706,7 +709,11 @@ export function createLedger({
               'classification',
               `decision.${request.question.name}`,
               { question: request.question.name, input: request.input },
-              () => base.check(request, signal, usage),
+              (observe) =>
+                base.check(request, signal, (value) => {
+                  usage(value);
+                  observe(value);
+                }),
             ),
           signal,
           report,
@@ -752,6 +759,7 @@ export function createLedger({
   function speech(base: SpeechProvider): SpeechProvider {
     const report = (usage: ProviderUsageEvent, preprocessing = false) => {
       record(usage, preprocessing ? null : undefined);
+      void capture?.billed(`speech.${usage.operation}`, 'chat', usage);
       activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage });
     };
     return {
