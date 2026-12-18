@@ -729,7 +729,7 @@ test('the workspace stays fenced when a live process cannot be read', async () =
   });
   const first = execute(docker.session, 'first');
   const reason =
-    /did not stop safely: .*Nod could not confirm that its processes stopped: Nod could not read process 4242: \[Errno 21\] Is a directory: .*\. Restart Nod before continuing\./;
+    /did not stop safely: .*inferAgent could not confirm that its processes stopped: inferAgent could not read process 4242: \[Errno 21\] Is a directory: .*\. Restart inferAgent before continuing\./;
   try {
     docker.launches[0]!.child.emit('close', 137);
     await assert.rejects(first, reason);

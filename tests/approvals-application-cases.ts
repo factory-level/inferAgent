@@ -819,7 +819,7 @@ export const approvalCases = inParts(
           },
         },
       },
-      { channels: false, rateLimit: false },
+      { channels: false, rateLimit: false, externalApps: true },
     );
     integrationFixture.register(application.app);
     const headers = {
@@ -1335,7 +1335,7 @@ export const approvalCases = inParts(
           assert.equal(models.view().light?.modelId, 'gpt-6-luna');
           assert.ok(
             fallbackChecks.some((input) =>
-              JSON.stringify(input).includes('work Nod starts on its own'),
+              JSON.stringify(input).includes('work inferAgent starts on its own'),
             ),
           );
           assert.equal((await models.resolve()).definition.choice.id, 'gpt-6.1-sol');
@@ -7269,7 +7269,7 @@ export const approvalCases = inParts(
                   assert.equal(readCount(), reads + (background ? 0 : 1));
                   assert.equal(writeCount(), writes + (background ? 0 : 1));
                   if (background)
-                    assert.match(JSON.stringify(saved), /Nod did not read this source/);
+                    assert.match(JSON.stringify(saved), /inferAgent did not read this source/);
                 } finally {
                   calendarReadReview = undefined;
                   connectionWait = undefined;

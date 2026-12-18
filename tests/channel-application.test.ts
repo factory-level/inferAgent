@@ -747,6 +747,11 @@ test(
             model: { provider: 'fixture', name: 'fixture', configured: true },
           }, { channels: false, heartbeat: false });
           const headers = { host: 'localhost:' + port, origin: 'http://localhost:' + port, cookie: accessCookie(port) + '=' + await accessKey(data) };
+          const refused = await application.app.inject({ method: 'POST', url: '/api/apps/gmail/connect', headers, payload: {} });
+          assert.equal(refused.statusCode, 403, refused.body);
+          assert.match(refused.json().error, /inferOS Gatekeepers/);
+          const listed = await application.app.inject({ url: '/api/apps', headers });
+          assert.equal(listed.statusCode, 403, listed.body);
           const save = async (speechVoice, speechReply = 'auto') => {
             const response = await application.app.inject({ method: 'PATCH', url: '/api/preferences', headers, payload: { speechVoice, speechReply } });
             assert.equal(response.statusCode, 200, response.body);
@@ -1428,7 +1433,7 @@ test(
         },
       },
     };
-    const application = await createApplication(adapters, { workers: false });
+    const application = await createApplication(adapters, { workers: false, externalApps: true });
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
@@ -1467,24 +1472,10 @@ test(
           ],
         },
       });
-      assert.equal(diagnostics.statusCode, 200);
-      const diagnosticReport = JSON.parse(diagnostics.json().content);
-      assert.equal(diagnosticReport.coverage.contentIncluded, true);
-      const failure = diagnosticReport.failures.find(
-        (entry: any) => entry.data?.event === 'request_failed',
-      );
-      assert.ok(failure);
-      assert.match(failure.data.error.message, /Synthetic app render failed/);
-      assert.equal(failure.data.context.status, 500);
-      assert.equal(failure.data.context.operation, 'api diagnostics-check :id');
-      assert.match(diagnosticReport.clientErrors[0].data.message, /View failed/);
-      assert.doesNotMatch(
-        diagnostics.json().content,
-        /example.person@example.com|other.person@example.com|synthetic-private-record/,
-      );
-      assert.equal(diagnostics.json().content.includes(authToken), false);
-      for (const [name, section] of Object.entries(diagnosticReport.coverage.sections))
-        assert.equal((section as { status: string }).status, 'collected', name);
+      assert.equal(diagnostics.statusCode, 403);
+      assert.match(diagnostics.json().error, /Upstream feedback is disabled/);
+      assert.equal(diagnostics.body.includes(authToken), false);
+      assert.doesNotMatch(diagnostics.body, /example.person@example.com|View failed/);
       const logDirectory = join(
         dataRoot,
         'feedback-logs',
@@ -1508,22 +1499,19 @@ test(
           .split('\n')
           .filter(Boolean)
           .map((line) => JSON.parse(line));
-      const persisted = await journal();
+      const settledJournal = async (ready: (entries: any[]) => boolean) => {
+        for (let attempt = 0; attempt < 200; attempt++) {
+          const entries = await journal().catch(() => []);
+          if (ready(entries)) return entries;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return journal();
+      };
+      const persisted = await settledJournal((entries) =>
+        entries.some((entry) => entry.data?.event === 'request_failed'),
+      );
       assert.ok(persisted.some((entry) => entry.data?.event === 'request_failed'));
       assert.equal(JSON.stringify(persisted).includes(authToken), false);
-      const flushJournal = async () => {
-        assert.equal(
-          (
-            await application.app.inject({
-              method: 'POST',
-              url: '/api/feedback/report',
-              headers,
-              payload: {},
-            })
-          ).statusCode,
-          200,
-        );
-      };
       let profileReads = 0;
       let releaseProfile!: () => void;
       const profileGate = new Promise<void>((resolve) => {
@@ -1547,9 +1535,13 @@ test(
         releaseProfile();
         profileQuery.mock.restore();
       }
-      await flushJournal();
       assert.equal(
-        (await journal()).filter((entry) => entry.data?.event === 'synthetic_burst').length,
+        (
+          await settledJournal(
+            (entries) =>
+              entries.filter((entry) => entry.data?.event === 'synthetic_burst').length >= 20,
+          )
+        ).filter((entry) => entry.data?.event === 'synthetic_burst').length,
         20,
       );
       adapters.integrations.configured = true;
@@ -1566,10 +1558,11 @@ test(
         (await application.app.inject({ url: '/api/diagnostics-burst', headers })).statusCode,
         200,
       );
-      await flushJournal();
-      const updatedEntries = (await journal()).filter((entry) =>
-        entry.data?.error?.message?.includes('Synthetic updated failure'),
-      );
+      const updated = (entry: any) =>
+        entry.data?.error?.message?.includes('Synthetic updated failure');
+      const updatedEntries = (
+        await settledJournal((entries) => entries.filter(updated).length >= 20)
+      ).filter(updated);
       assert.equal(updatedEntries.length, 20);
       assert.doesNotMatch(
         JSON.stringify(updatedEntries),
@@ -1582,10 +1575,11 @@ test(
         (await application.app.inject({ url: '/api/diagnostics-burst', headers })).statusCode,
         200,
       );
-      await flushJournal();
-      const credentialEntries = (await journal()).filter((entry) =>
-        entry.data?.error?.message?.includes('Synthetic credential update failure'),
-      );
+      const credential = (entry: any) =>
+        entry.data?.error?.message?.includes('Synthetic credential update failure');
+      const credentialEntries = (
+        await settledJournal((entries) => entries.filter(credential).length >= 20)
+      ).filter(credential);
       assert.equal(credentialEntries.length, 20);
       assert.doesNotMatch(
         JSON.stringify(credentialEntries),

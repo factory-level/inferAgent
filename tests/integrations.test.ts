@@ -8006,46 +8006,29 @@ test(
 );
 
 test(
-  'native app setup reuses owned accounts unless another account is explicitly requested',
+  'native app setup refuses direct connections from Pi and leaves owned accounts unchanged',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
     const f = await appsFixture(t);
     const work = await f.connect('gmail');
-    await f.pool.query('UPDATE app_connections SET account_email=$2 WHERE id=$1', [
-      work.connectionId,
-      'work@example.test',
-    ]);
-    await f.pool.query(
-      `INSERT INTO app_connections(owner_id,slug,account_id,provider_id,account_email)
-       VALUES('foreign-owner','gmail','foreign-account','fixture','foreign@example.test')`,
-    );
     const directory = await mkdtemp(join(tmpdir(), 'nod-add-account-'));
     const threadId = randomUUID();
     const turnId = randomUUID();
-    const replies: string[] = [];
+    let managed = 0;
     const agent: Agent = {
       open: async ({ tools }) => ({
         resumed: false,
         prompt: async () => {
           const tool = tools.find((item) => item.name === 'manage_apps')!;
-          for (const extra of [{}, { newAccount: false }])
-            assert.deepEqual(
-              resultValue(await tool.execute({ action: 'connect', service: 'gmail', ...extra })),
-              {
-                status: 'already_connected',
-                accounts: [
-                  {
-                    connectionId: work.connectionId,
-                    accountName: work.accountName,
-                    accountEmail: 'work@example.test',
-                  },
-                ],
-              },
+          for (const extra of [{}, { newAccount: false }, { newAccount: true }])
+            await assert.rejects(
+              tool.execute({ action: 'connect', service: 'gmail', ...extra }),
+              /inferOS Gatekeepers/,
             );
-          for (const action of ['list', 'propose'])
-            await assert.rejects(tool.execute({ action, service: 'gmail', newAccount: true }));
-          assert.equal(f.callbacks.length, 1);
-          await tool.execute({ action: 'connect', service: 'gmail', newAccount: true });
+          await assert.rejects(
+            tool.execute({ action: 'propose', service: 'gmail' }),
+            /inferOS Gatekeepers/,
+          );
         },
         abort() {},
         dispose() {},
@@ -8061,7 +8044,7 @@ test(
       await runtime.dispose();
       await rm(directory, { recursive: true, force: true });
     });
-    const result = await runtime.runTurn({
+    await runtime.runTurn({
       threadId,
       sessionId: threadId,
       turnId,
@@ -8071,9 +8054,7 @@ test(
       workspacePath: directory,
       signal: new AbortController().signal,
       emit: async () => {},
-      reply: async (text) => {
-        replies.push(text);
-      },
+      reply: async () => {},
       delta() {},
       publish: async () => {
         throw new Error('Unexpected fixture publication.');
@@ -8087,44 +8068,20 @@ test(
       manage: async () => {
         throw new Error('Unexpected fixture management.');
       },
-      connections: async (action, service, proposal, newAccount) => ({
-        ...(await f.service.manageConnections(
-          action,
-          service,
-          { threadId, turnId },
-          proposal,
-          newAccount,
-        )),
-        message: 'Connect the synthetic account.',
-      }),
+      connections: async () => {
+        managed++;
+        throw new Error('Unexpected fixture connection change.');
+      },
     });
-    assert.equal(result.status, 'waiting_user');
-    assert.equal(f.callbacks.length, 2);
-    assert.deepEqual(replies, []);
-    assert.ok(result.message?.includes('https://consent.example.com/connect'));
-    const pending = (
-      await f.pool.query('SELECT * FROM app_connections WHERE owner_id=$1 AND turn_id=$2', [
-        'local-development',
-        turnId,
-      ])
-    ).rows[0];
-    assert.equal(pending.account_id, null);
-    assert.equal(pending.pending_account_id, 'account-2');
-    const callback = new URL(f.callbacks.at(-1)!);
-    callback.searchParams.set('account', pending.pending_account_id);
-    const response = await f.app.inject({ url: `${callback.pathname}${callback.search}` });
-    assert.equal(
-      response.headers.location,
-      'http://localhost:4310/?connection=connected&service=gmail',
+    assert.equal(managed, 0);
+    assert.equal(f.callbacks.length, 1);
+    const rows = (
+      await f.pool.query('SELECT id FROM app_connections WHERE owner_id=$1', ['local-development'])
+    ).rows;
+    assert.deepEqual(
+      rows.map((row) => row.id),
+      [work.connectionId],
     );
-    const accounts = (await f.service.list()).filter((item) => item.slug === 'gmail');
-    assert.equal(accounts.length, 2);
-    assert.ok(accounts.every((item) => item.status === 'connected'));
-    assert.equal(
-      accounts.find((item) => item.connectionId === work.connectionId)?.accountEmail,
-      'work@example.test',
-    );
-    assert.ok(accounts.some((item) => item.connectionId === pending.id));
   },
 );
 
@@ -13437,7 +13394,7 @@ test(
         assert.rejects(read, (error: Error & { status?: number }) => {
           assert.ok(
             error.message.includes(
-              `rate limiting this install (installation_busy, HTTP 429), so Nod is not calling it until ${until}`,
+              `rate limiting this install (installation_busy, HTTP 429), so inferAgent is not calling it until ${until}`,
             ),
           );
           assert.match(error.message, /Do not retry this source now/);
@@ -16331,6 +16288,11 @@ test(
       assert.equal((await pool.query('SELECT count(*) FROM app_connections')).rows[0].count, '1');
       for (const url of ['/api/apps', '/api/apps/catalog', '/api/apps/callback?state=retained'])
         assert.equal((await app.inject({ method: 'GET', url })).statusCode, 403);
+      assert.equal(
+        (await app.inject({ method: 'POST', url: '/api/apps/gmail/connect', payload: {} }))
+          .statusCode,
+        403,
+      );
       assert.equal(dispatched, 0);
     } finally {
       await app.close();

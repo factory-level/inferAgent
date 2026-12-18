@@ -2383,52 +2383,32 @@ test('outside results reach Pi in one untrusted block, scripts get them raw, and
   assert.match(readAfterPause, /^<untrusted_tool_result source="fetch_content">/);
 });
 
-test('an app sign-in pauses only at a valid link', async () => {
+test('Pi cannot start an app sign-in, whatever link the connection service offers', async () => {
   const connectionId = randomUUID();
   for (const url of [
     '/apps/connect/fixture',
     'https://connect.example.test/oauth/account(personal)?next=/mail/(all)',
-    'https://connect.example.test/oauth/account)?next=(mail',
-  ]) {
-    const result = await fixture(
-      async (tools) => {
-        await call(tools, 'manage_apps', { action: 'connect', service: 'gmail', connectionId });
-      },
-      {
-        connections: async () => ({
-          name: 'Gmail',
-          url,
-          message: 'Ligar Gmail\n\npara continuar.',
-        }),
-      },
-    );
-    assert.equal(result.result.status, 'waiting_user');
-    assert.deepEqual(result.replies, []);
-    const invitation = unified().use(remarkParse).parse(result.result.message!);
-    assert.equal(
-      invitation.children
-        .find((node) => node.type === 'paragraph')
-        ?.children.find((node) => node.type === 'link')?.url,
-      url,
-    );
-  }
-  for (const url of [
     'javascript:alert(1)',
     'https://user:password@example.test/connect',
-    '//example.test/connect',
-    'https://example.test/connect\\other',
-    'https://example.test/connect> [other](https://elsewhere.test)',
-    'https://example.test/connect\nnext',
   ]) {
+    let requested = 0;
     const result = await fixture(
       async (tools) => {
         await assert.rejects(
           call(tools, 'manage_apps', { action: 'connect', service: 'gmail', connectionId }),
+          /inferOS Gatekeepers/,
         );
       },
-      { connections: async () => ({ name: 'Gmail', url, message: 'Continue to Gmail.' }) },
+      {
+        connections: async () => {
+          requested++;
+          return { name: 'Gmail', url, message: 'Continue to Gmail.' };
+        },
+      },
     );
+    assert.equal(requested, 0);
     assert.deepEqual(result.replies, []);
+    assert.notEqual(result.result.status, 'waiting_user');
     assert.equal(result.result.message, undefined);
   }
 });
@@ -3898,10 +3878,13 @@ test('repeated input, sign-in and action review failures stop while source text 
     ['apps', 'The selected account changed.'],
     [
       'sign_in',
-      'Nod could not confirm it was still on the page and control it checked, so nothing was done.',
+      'inferAgent could not confirm it was still on the page and control it checked, so nothing was done.',
     ],
     ['nod', 'The action review model is unavailable. Synthetic provider failure.'],
-    ['apps', 'Nod could not write an accurate confirmation for this action, so it did not run.'],
+    [
+      'apps',
+      'inferAgent could not write an accurate confirmation for this action, so it did not run.',
+    ],
     [
       'bash',
       'The workspace command did not run. Trust could not verify permission for all of its effects.',
