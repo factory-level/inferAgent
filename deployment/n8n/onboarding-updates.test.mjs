@@ -30,13 +30,14 @@ function validate(body) {
     .json;
 }
 
+const intakePrivacyUrl = 'https://n8n.io/legal/privacy/';
 const base = {
   version: 1,
   email: '  PERSON@EXAMPLE.TEST  ',
   consent: true,
   consent_version: updatesEmailConsent.version,
   consent_text: updatesEmailConsent.text,
-  consent_privacy_url: updatesEmailConsent.privacyUrl,
+  consent_privacy_url: intakePrivacyUrl,
 };
 
 test('onboarding workflow accepts only consented email and fixed answer choices', () => {
@@ -46,7 +47,11 @@ test('onboarding workflow accepts only consented email and fixed answer choices'
   assert.match(accepted.consent_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.equal(accepted.consent_version, updatesEmailConsent.version);
   assert.equal(accepted.consent_text, updatesEmailConsent.text);
-  assert.equal(accepted.consent_privacy_url, updatesEmailConsent.privacyUrl);
+  assert.equal(accepted.consent_privacy_url, intakePrivacyUrl);
+  assert.equal(
+    validate({ ...base, consent_privacy_url: updatesEmailConsent.privacyUrl }).valid,
+    false,
+  );
 
   const profile = {
     onboarding_profile_completed: true,
