@@ -179,111 +179,48 @@ test('onboarding email delivery sends consent and fixed answers without typed an
   );
 });
 
-test('usage sharing captures bounded events without recording screens or reviving old consent', async () => {
+test('the fork captures no usage events or screens even with consent and a client', async () => {
   const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
     timeoutMs: 30_000,
     input: String.raw`
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-const dom=new JSDOM('<!doctype html><div>PRIVATE_SCREEN_CANARY</div>',{url:'https://private-host.example.test/settings?secret=PRIVATE_URL_CANARY#PRIVATE_FRAGMENT_CANARY'});
+const dom=new JSDOM('<!doctype html><div>PRIVATE_SCREEN_CANARY</div>',{url:'https://private-host.example.test/settings?secret=PRIVATE_URL_CANARY'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document});
 const frames=new Map();let nextFrame=0;
 globalThis.requestAnimationFrame=callback=>{frames.set(++nextFrame,callback);return nextFrame};
 globalThis.cancelAnimationFrame=id=>frames.delete(id);
 const flushFrames=()=>{for(const [id,callback] of frames){frames.delete(id);callback(0)}};
-const sent=[];const captured=[];const configurations=[];let recordingStarts=0;let remoteLoads=0;
+const sent=[];let initialized=0;let recordingStarts=0;let remoteLoads=0;
 const client={
- init(key,options){this.token=key;this.options=options;configurations.push(options);options.loaded?.()},
- capture(event,properties={}){const value=this.options.before_send({event,properties});if(value){captured.push(value);this._send_request({url:this.options.api_host+'/e/',data:[value]})}return value},
+ init(key,options){initialized++;this.options=options;options.loaded?.()},
+ capture(event,properties={}){sent.push({event,properties})},
  _send_request(request){sent.push(request)},
- _retryQueue:{retriableRequest(request){sent.push(request)},unload(){},resume(){}},
- _requestQueue:{unload(){}},
  reset(){},
- set_config(options){this.options={...this.options,...options};configurations.push(this.options)},
+ set_config(options){this.options={...this.options,...options}},
  stopSessionRecording(){},
  startSessionRecording(){recordingStarts++},
  _remoteConfigLoader:{load(){remoteLoads++}},
 };
-const analytics=await import('./src/web/lib/analytics.ts');
+const {setAnalyticsClient,configureAnalytics,capturePageview,captureAnalytics}=await import('./src/web/lib/analytics.ts');
 const {setRequestAccount}=await import('./src/web/lib/api.ts');
-const {setAnalyticsClient,configureAnalytics,capturePageview,captureAnalytics,analyticsForCurrentSession}=analytics;
-const checks=[];const check=(id,pass)=>checks.push({id,pass});
-const appOpens=()=>captured.filter(event=>event.event==='app_opened');
 const configuration={enabled:true,distinctId:'local:synthetic-owner-one',environment:'production',appVersion:'1.2.3'};
-setRequestAccount('synthetic-owner-one');setAnalyticsClient(client);configureAnalytics({...configuration,enabled:false,distinctId:null},'web');flushFrames();
-check('AO-no-consent',appOpens().length===0);
-configureAnalytics({...configuration,distinctId:null},'web');flushFrames();
-check('AO-no-id',appOpens().length===0);
-configureAnalytics(configuration,'web');flushFrames();
-check('AO-first',appOpens().length===1&&appOpens()[0].properties.route==='/settings'&&appOpens()[0].properties.surface==='web'&&appOpens()[0].properties.environment==='production'&&appOpens()[0].properties.app_version==='1.2.3');
-configureAnalytics(configuration,'web');flushFrames();
-check('AO-no-refresh-duplicate',appOpens().length===1);
-check('NR1-config',client.options.disable_session_recording===true&&client.options.disable_external_dependency_loading===true);
-client._send_request({url:client.options.api_host+'/flags/?v=2',method:'POST',data:{token:client.token,distinct_id:configuration.distinctId}});
-client._send_request({url:client.options.api_host+'/array/'+client.token+'/config',method:'GET'});
-check('NR1-flags',sent.length===1);
+setRequestAccount('synthetic-owner-one');setAnalyticsClient(client);
+for(const surface of ['web','desktop']){configureAnalytics(configuration,surface);flushFrames()}
 capturePageview(window.location.href);
-check('NR4-pageview',sent.length===2&&sent[1].data[0].event==='$pageview'&&sent[1].data[0].properties.$current_url==='https://app.example/settings');
-check('NE1-schema',sent[1].data[0].properties.analytics_schema==='v4');
-const snapshot={event:'$snapshot',properties:{$snapshot_data:[{data:{textContent:'PRIVATE_SCREEN_CANARY'}}],$snapshot_bytes:20,$snapshot_source:'web'}};
-check('NR2-snapshot',client.options.before_send(snapshot)===null);
-check('NR2-unknown',client.options.before_send({event:'$autocapture',properties:{text:'PRIVATE_SCREEN_CANARY'}})===null);
-const event=client.capture('settings_viewed',{
- tab:'general',
- $session_id:'synthetic-session',$window_id:'synthetic-window',
- $snapshot_data:[{data:{textContent:'PRIVATE_SCREEN_CANARY'}}],$snapshot_bytes:20,$snapshot_source:'web',
- $recording_status:'active',$sdk_debug_rrweb_attached:true,$session_recording_start_reason:'recording_initialized',
- $sdk_debug_replay_internal_buffer_length:1,$sdk_debug_replay_flushed_size:20,
- label:'PRIVATE_SCREEN_CANARY',url:window.location.href,
-});
-assert.ok(event,'The product-neutral settings_viewed event must be captured');
-check('NR3-bounded',event.properties.tab==='general'&&!Object.keys(event.properties).some(key=>/snapshot|recording|rrweb|sdk_debug_replay/.test(key)));
-check('NR3-session',event.properties.$session_id==='synthetic-session'&&event.properties.$window_id==='synthetic-window');
-for(const [path,route] of [
- ['https://private-host.example.test/payments/private-id?code=PRIVATE_URL_CANARY#PRIVATE_FRAGMENT_CANARY','/payments'],
- ['/prepared/00000000-0000-4000-8000-000000000705?token=PRIVATE_URL_CANARY','/prepared'],
-]){
- capturePageview(path);
- check('NR4-'+route,sent.at(-1).data[0].properties.$current_url==='https://app.example'+route);
-}
-const staleCapture=analyticsForCurrentSession();
-const queued=client.options.before_send({event:'settings_viewed',properties:{tab:'memory'}});
-configureAnalytics(undefined);
-const before=sent.length;
 captureAnalytics('settings_viewed',{tab:'general'});
-client._send_request({url:client.options.api_host+'/e/',data:[queued]});
-check('NR5-disabled',sent.length===before&&client.options.before_send(snapshot)===null);
-configureAnalytics(configuration,'web');flushFrames();
-check('AO-no-consent-duplicate',appOpens().length===1);
-staleCapture('settings_viewed',{tab:'memory'});
-client._send_request({url:client.options.api_host+'/e/',data:[queued]});
-client._retryQueue.retriableRequest({url:client.options.api_host+'/e/',data:[queued]});
-check('NR5-stale',sent.length===before);
-captureAnalytics('settings_viewed',{tab:'models'});
-check('NR5-current',sent.length===before+1&&sent.at(-1).data[0].properties.tab==='models');
-window.history.replaceState(null,'','/browser');
-setRequestAccount('synthetic-owner-two');configureAnalytics({...configuration,distinctId:'local:synthetic-owner-two'},'desktop');flushFrames();
-check('AO-no-secondary-route',appOpens().length===1);
-window.history.replaceState(null,'','/apps');
-capturePageview('/apps');
-check('AO-primary-after-secondary',appOpens().length===2&&appOpens()[1].properties.route==='/apps'&&appOpens()[1].properties.surface==='desktop');
-check('NR1-owner-change',sent.at(-1).data[0].properties.surface==='desktop'&&configurations.every(options=>options.disable_session_recording===true));
-window.opener={};
-setRequestAccount('synthetic-owner-three');configureAnalytics({...configuration,distinctId:'local:synthetic-owner-three'},'desktop');flushFrames();
-check('AO-no-secondary-window',appOpens().length===2);
-window.opener=null;
-check('NR1-never-started',recordingStarts===0&&remoteLoads===0);
-check('NR3-no-replay-api',!Object.hasOwn(analytics,'analyticsReplaySession'));
-check('NR4-no-private-content',!JSON.stringify(sent).includes('PRIVATE_')&&!JSON.stringify(sent).includes('private-host'));
+flushFrames();
+assert.equal(initialized,0);
+assert.deepEqual(sent,[]);
+assert.equal(recordingStarts,0);
+assert.equal(remoteLoads,0);
 configureAnalytics(undefined);dom.window.close();
-console.log(JSON.stringify({checks,eventCount:captured.length}));
-assert.ok(checks.every(check=>check.pass),checks.filter(check=>!check.pass).map(check=>check.id).join(', '));
 `,
   });
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
 });
 
-test('desktop first-open capture follows consent changes while its bridge is pending', async () => {
+test('desktop first-open records nothing and never claims the opening with consent', async () => {
   const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
     timeoutMs: 30_000,
     input: String.raw`
@@ -291,83 +228,34 @@ import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 const dom=new JSDOM('<!doctype html>',{url:'https://app.example/onboarding'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document});
-const calls=[];const captured=[];let resolveFirst;let accepted=0;let nativeFallback=false;let nativeMarker=false;
-const first=new Promise(resolve=>{resolveFirst=resolve});
+const calls=[];const captured=[];
 window.nodDesktop={
  getSettings:async()=>({}),
- takeAppOpening(consented,distinctId){
-  calls.push({consented,distinctId});
-  if(!consented)return Promise.resolve(null);
-  if(++accepted===1)return first;
-  if(nativeFallback)return Promise.resolve({openedAt:1700000002000,uuid:accepted===3?'00000000-0000-4000-8000-000000000004':'00000000-0000-4000-8000-000000000006',entry:'native_setup',loginItem:'registered',sinceBoot:'under_5m',...(nativeMarker?{serverConnectionTelemetryAvailable:true}:{})});
-  return Promise.resolve({openedAt:1700000001000,uuid:'00000000-0000-4000-8000-000000000002',entry:'app_ui',loginItem:'registered',sinceBoot:'under_5m'});
- },
+ takeAppOpening(consented,distinctId){calls.push({consented,distinctId});return Promise.resolve(consented?{openedAt:1700000001000,uuid:'00000000-0000-4000-8000-000000000002',entry:'app_ui'}:null)},
 };
 const client={
  init(_key,options){this.options=options;options.loaded?.()},
- capture(event,properties,options){
-  const value=this.options.before_send({event,properties,uuid:options?.uuid,timestamp:options?.timestamp});
-  if(value)captured.push(value);
-  return value;
- },
+ capture(event,properties){captured.push({event,properties})},
  _send_request(){},reset(){},set_config(options){this.options={...this.options,...options}},
 };
 const {setAnalyticsClient,configureAnalytics,captureAnalytics}=await import('./src/web/lib/analytics.ts');
 const {setRequestAccount}=await import('./src/web/lib/api.ts');
 const settle=async()=>{for(let i=0;i<12;i++)await new Promise(setImmediate)};
-const distinctId='local:00000000-0000-4000-8000-000000000001';
-const configuration={enabled:true,distinctId,environment:'production',appVersion:'1.2.3'};
+const configuration={enabled:true,distinctId:'local:00000000-0000-4000-8000-000000000001',environment:'production',appVersion:'1.2.3'};
 setRequestAccount('owner-one');setAnalyticsClient(client);
 configureAnalytics(configuration,'desktop');
-configureAnalytics(configuration,'desktop');
 await settle();
-assert.deepEqual(calls.map(call=>call.consented),[true]);
-configureAnalytics({...configuration,enabled:false,distinctId:null},'desktop');
-configureAnalytics(configuration,'desktop');
-resolveFirst({openedAt:1700000000000,uuid:'00000000-0000-4000-8000-000000000003',entry:'native_setup'});
-await settle();
-assert.deepEqual(calls.map(call=>call.consented),[true,false,true]);
-assert.equal(captured.length,1);
-assert.equal(captured[0].properties.entry,'app_ui');
-assert.equal(captured[0].properties.route,'/onboarding');
-assert.equal(captured[0].properties.login_item,'registered');
-assert.equal(captured[0].properties.since_boot,'under_5m');
-assert.equal(captured[0].uuid,'00000000-0000-4000-8000-000000000002');
-assert.equal(new Date(captured[0].timestamp).getTime(),1700000001000);
-nativeFallback=true;
-window.history.replaceState(null,'','/apps');
-setRequestAccount('owner-two');
-configureAnalytics({...configuration,distinctId:'local:00000000-0000-4000-8000-000000000005'},'desktop');
-await settle();
-assert.equal(captured.length,2);
-assert.equal(captured[1].properties.entry,'native_setup');
-assert.equal(captured[1].properties.route,'/onboarding');
-assert.equal(captured[1].properties.server_connection_telemetry_available,undefined);
-assert.equal(captured[1].properties.login_item,undefined);
-assert.equal(captured[1].properties.since_boot,undefined);
-assert.equal(captured[1].uuid,'00000000-0000-4000-8000-000000000004');
-nativeMarker=true;
-setRequestAccount('owner-three');
-configureAnalytics({...configuration,distinctId:'local:00000000-0000-4000-8000-000000000007'},'desktop');
-await settle();
-assert.equal(captured.length,3);
-assert.equal(captured[2].properties.entry,'native_setup');
-assert.equal(captured[2].properties.server_connection_telemetry_available,true);
-assert.equal(captured[2].uuid,'00000000-0000-4000-8000-000000000006');
-const beforeLoginItem=captured.length;
 captureAnalytics('login_item_observed',{login_item:'registered'});
-captureAnalytics('login_item_observed',{login_item:'/Users/private-name'});
-const loginItems=captured.slice(beforeLoginItem).filter(event=>event.event==='login_item_observed');
-assert.equal(loginItems.length,1);
-assert.equal(loginItems[0].properties.login_item,'registered');
-assert.equal(JSON.stringify(captured.slice(beforeLoginItem)).includes('private-name'),false);
+await settle();
+assert.ok(calls.every(call=>call.consented===false));
+assert.deepEqual(captured,[]);
 configureAnalytics(undefined,'desktop');dom.window.close();
 `,
   });
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
 });
 
-test('the browser analytics bundle contains no session recorder implementation', async () => {
+test('the browser analytics bundle contains no analytics client or session recorder', async () => {
   const bundled = await build({
     entryPoints: ['src/web/lib/analytics-client.ts'],
     bundle: true,
@@ -376,9 +264,8 @@ test('the browser analytics bundle contains no session recorder implementation',
     platform: 'browser',
     format: 'esm',
   });
-  assert.ok(Object.keys(bundled.metafile.inputs).some((path) => path.includes('posthog-js')));
   assert.deepEqual(
-    Object.keys(bundled.metafile.inputs).filter((path) => /posthog-recorder|rrweb/.test(path)),
+    Object.keys(bundled.metafile.inputs).filter((path) => /posthog-js|rrweb/.test(path)),
     [],
   );
 });
@@ -610,7 +497,7 @@ test('onboarding answers and updates email update one profile only while usage s
   }
 });
 
-test('onboarding answers and consented contact stay queryable by separate installation identities', async () => {
+test('onboarding person properties stay with separate installation identities while web capture stays off', async () => {
   const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
     timeoutMs: 30_000,
     input: String.raw`
@@ -691,21 +578,8 @@ try{
   assert.equal(await optedOut.setOnboardingProfileAnswers(owners[2],fullProfile),false);
   assert.equal(await optedOut.setUpdatesEmail(owners[2],'researcher-c@example.test'),false);
 
-  const eventsById=Map.groupBy(captured,event=>event.properties.distinct_id);
   const [firstId,secondId,thirdId]=ids.map(id=>'local:'+id);
-  assert.deepEqual([...eventsById.keys()],[firstId,secondId]);
-  const first=eventsById.get(firstId);
-  const second=eventsById.get(secondId);
-  assert.deepEqual(first.map(event=>event.event),[
-    'app_opened','onboarding_profile_answered','onboarding_updates_email_submitted',
-  ]);
-  assert.deepEqual(second.map(event=>event.event),['app_opened','onboarding_profile_answered']);
-  for(const [key,value] of Object.entries(fullAnswers))
-    assert.equal(first[1].properties[key],value,key);
-  assert.equal(second[1].properties.role_agency,true);
-  assert.equal(second[1].properties.who_for,'me');
-  assert.equal(second[1].properties.company_size,'11_100');
-  assert.equal(eventsById.has(thirdId),false);
+  assert.deepEqual(captured,[]);
   assert.equal(personRequests.length,3);
   assert.ok(personRequests.every(request=>request.event==='$set'));
   assert.deepEqual(personRequests.map(request=>request.distinct_id),[firstId,firstId,secondId]);
