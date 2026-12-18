@@ -9059,7 +9059,7 @@ test(
                 const until = new Date(Date.now() + 120_000);
                 sourceFailure = Object.assign(
                   new Error(
-                    `The connection service is rate limiting this install (installation_busy, HTTP 429), so Nod is not calling it until ${until.toISOString()}. Nod did not read this source. Do not retry this source now; it is checked again after that time.`,
+                    `The connection service is rate limiting this install (installation_busy, HTTP 429), so inferAgent is not calling it until ${until.toISOString()}. inferAgent did not read this source. Do not retry this source now; it is checked again after that time.`,
                   ),
                   { statusCode: 429, status: 429, notRun: true },
                 );
