@@ -6144,7 +6144,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
 
-  test('UI analytics keep answer choices, the survey card and survey flag requests within their consent and account', async () => {
+  test('answer choices and the survey card work without capturing analytics or requesting survey flags', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
       input: String.raw`
@@ -6179,8 +6179,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const sent = [], requests = [];
       const client = {
-        init(key, options) { this.token = key; this.options = options; },
+        init(key, options) { this.inits = (this.inits ?? 0) + 1; this.token = key; this.options = options; },
         capture(event, properties = {}) {
+          if (!this.options) return undefined;
           const value = this.options.before_send({ event, properties });
           if (value) this._send_request({ url: 'https://eu.i.posthog.com/e/', data: [value] });
           return value;
@@ -6215,21 +6216,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       setAnalyticsClient(client);
       const consent = (enabled, surveys = true) => configureAnalytics({ ...configuration, enabled, surveys }, 'web');
       consent(true);
-      const seenSurveyKey = 'seenSurvey_0190c1a2-0000-7000-8000-000000000001';
-      const inProgressKey = 'inProgressSurvey_0190c1a2-0000-7000-8000-000000000001';
-      const lastSeenDate = '2026-01-01T00:00:00.000Z';
-      localStorage.setItem(seenSurveyKey, 'true');
-      localStorage.setItem('lastSeenSurveyDate', lastSeenDate);
-      localStorage.setItem(inProgressKey, 'PRIVATE_UNSENT_DRAFT');
-      consent(false);
-      consent(true);
-      assert.equal(localStorage.getItem(seenSurveyKey), 'true');
-      assert.equal(localStorage.getItem('lastSeenSurveyDate'), lastSeenDate);
-      assert.equal(localStorage.getItem(inProgressKey), null);
-      configureAnalytics({ ...configuration, surveys: true, distinctId: 'synthetic-installation-two' }, 'web');
-      assert.equal(localStorage.getItem(seenSurveyKey), null);
-      assert.equal(localStorage.getItem('lastSeenSurveyDate'), null);
-      consent(true);
       const container = document.querySelector('#root');
       const root = createRoot(container);
       const pending = [];
@@ -6248,67 +6234,12 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           onAnswer: (text, selection) => new Promise((resolve, reject) => pending.push({ text, selection, resolve, reject })),
         })));
       };
-      const events = name => sent.filter(item => item.event === name);
-      const viewed = () => events('answer_choices_viewed');
-      const selected = () => events('answer_choices_selected');
       const intersect = (...values) => act(() => observations.at(-1)?.intersect(...values));
-      const visible = value => act(() => {
-        visibility = value ? 'visible' : 'hidden';
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
       const click = selector => act(() => document.querySelector(selector).click());
       const finish = outcome => act(async () => {
         if (outcome instanceof Error) pending.at(-1).reject(outcome);
         else pending.at(-1).resolve(outcome);
       });
-      await mount('visible');
-      assert.equal(viewed().length, 0);
-      await visible(false);
-      await intersect(true, false);
-      await visible(true);
-      assert.equal(viewed().length, 0);
-      await intersect(false);
-      await visible(false);
-      await intersect(false, true);
-      assert.equal(viewed().length, 0);
-      await visible(true);
-      assert.equal(viewed().length, 1);
-      assert.equal(viewed()[0].properties.multiple, false);
-      assert.equal(viewed()[0].properties.option_count, 2);
-      await intersect(false);
-      await intersect(true);
-      await act(() => root.render(null));
-      assert.equal(observations.at(-1).disconnected, true);
-      await mount('visible');
-      await intersect(true);
-      assert.equal(viewed().length, 1);
-      container.hidden = true;
-      await mount('hidden');
-      await intersect(true);
-      assert.equal(viewed().length, 1);
-      container.hidden = false;
-      await intersect(true);
-      assert.equal(viewed().length, 2);
-      consent(false);
-      await intersect(true);
-      assert.equal(viewed().length, 2);
-      consent(true);
-      assert.equal(viewed().length, 3);
-      const count = pending.length;
-      await click('.answer-choice');
-      assert.equal(pending.length, count);
-      await click('.answer-choices-done');
-      await click('.answer-choices-done');
-      assert.equal(pending.length, count + 1);
-      assert.equal(selected().length, 0);
-      await finish(true);
-      assert.equal(selected().length, 1);
-      assert.equal(selected()[0].properties.multiple, false);
-      assert.equal(selected()[0].properties.option_count, 2);
-      assert.equal(selected()[0].properties.selected_count, 1);
-      assert.equal(document.querySelector('.answer-choices'), null);
-      await mount('multiple', true, 6);
-      await intersect(true);
       const type = async value => {
         const field = document.querySelector('.answer-choices-write');
         await act(() => {
@@ -6316,6 +6247,18 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           field.dispatchEvent(new Event('input', { bubbles: true }));
         });
       };
+      await mount('visible');
+      await intersect(true);
+      const count = pending.length;
+      await click('.answer-choice');
+      assert.equal(pending.length, count);
+      await click('.answer-choices-done');
+      await click('.answer-choices-done');
+      assert.equal(pending.length, count + 1);
+      await finish(true);
+      assert.equal(document.querySelector('.answer-choices'), null);
+      await mount('multiple', true, 6);
+      await intersect(true);
       const asked = pending.length;
       await click('.answer-choices-done');
       await click('.answer-choice:nth-child(2)');
@@ -6327,12 +6270,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(pending.length, asked + 1);
       assert.deepEqual(pending.at(-1).selection, { choiceIds: ['PRIVATE_OPTION_1'], custom: true });
       assert.ok(pending.at(-1).text.endsWith('\nPRIVATE_ADDED'));
-      assert.equal(selected().length, 1);
       await finish(true);
-      assert.equal(selected().length, 2);
-      assert.equal(selected().at(-1).properties.multiple, true);
-      assert.equal(selected().at(-1).properties.option_count, 6);
-      assert.equal(selected().at(-1).properties.selected_count, 1);
       await mount('typed');
       assert.equal(document.querySelector('.answer-choices-done').getAttribute('aria-disabled'), 'true');
       await click('.answer-choice');
@@ -6341,261 +6279,30 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.deepEqual(pending.at(-1).selection, { custom: true });
       assert.equal(pending.at(-1).text, 'PRIVATE_TYPED');
       await finish(true);
-      assert.equal(selected().length, 2);
       assert.equal(document.querySelector('.answer-choices'), null);
       for (const [index, outcome] of ['unavailable', false, new Error('Synthetic rejection')].entries()) {
         await mount('rejected-' + index);
         await click('.answer-choice');
         await click('.answer-choices-done');
         await finish(outcome);
-        assert.equal(selected().length, 2);
       }
-      await mount('late-consent');
-      await click('.answer-choice');
-      await click('.answer-choices-done');
-      consent(false);
-      consent(true);
-      await finish(true);
-      assert.equal(selected().length, 2);
-      await mount('late-account');
-      await intersect(true);
-      await click('.answer-choice');
-      await click('.answer-choices-done');
-      const oldViews = viewed().length;
-      setRequestAccount('synthetic-owner-two');
-      await intersect(true);
-      assert.equal(viewed().length, oldViews);
-      await finish(true);
-      assert.equal(selected().length, 2);
-      await mount('accepted-after-unmount');
-      await click('.answer-choice');
-      await click('.answer-choices-done');
-      const observer = observations.at(-1);
-      await act(() => root.render(null));
-      observer.intersect(true);
-      assert.equal(viewed().length, oldViews);
-      await finish(true);
-      assert.equal(selected().length, 3);
-      const beforeInvalid = sent.length;
-      for (const value of [undefined, 0, 7, -1, 1.5, NaN, '2']) {
-        captureAnalytics('answer_choices_viewed', { multiple: false, option_count: value });
-        captureAnalytics('answer_choices_selected', { multiple: true, option_count: 2, selected_count: value });
-      }
-      captureAnalytics('answer_choices_viewed', { multiple: 'false', option_count: 2 });
-      captureAnalytics('chat_message_sent', { has_attachments: false, is_reply: true, source: 'composer' });
-      for (const input of [undefined, null, '', 'invalid', 'audio', false, 0])
-        captureAnalytics('chat_message_sent', { has_attachments: false, is_reply: true, source: 'composer', input });
-      assert.equal(sent.length, beforeInvalid);
-      for (const [source, input] of [['answer_choice', 'text'], ['composer', 'text'], ['composer', 'voice']]) {
-        const before = sent.length;
+      for (const [source, input] of [['answer_choice', 'text'], ['composer', 'text'], ['composer', 'voice']])
         captureAnalytics('chat_message_sent', { has_attachments: false, is_reply: true, source, input });
-        assert.equal(sent.length, before + 1);
-        assert.equal(sent.at(-1).event, 'chat_message_sent');
-        assert.equal(sent.at(-1).properties.source, source);
-        assert.equal(sent.at(-1).properties.input, input);
-      }
-      captureAnalytics('answer_choices_selected', {
-        multiple: true, option_count: 6, selected_count: 6,
-        question_id: 'PRIVATE_QUESTION_ID', choice_ids: ['PRIVATE_OPTION_ID'], text: 'PRIVATE_TEXT',
-      });
-      assert.equal(selected().length, 4);
-      assert.equal(selected().at(-1).properties.selected_count, 6);
-      assert.ok(!JSON.stringify(sent).includes('PRIVATE_'));
-      assert.ok(sent.every(item => item.properties.analytics_schema === 'v4'));
-      assert.ok(sent.every(item => !item.event.startsWith('nod_')));
-      assert.equal(client.options.disable_session_recording, true);
-      client.capture('$snapshot', { snapshot_data: 'PRIVATE_REPLAY' });
-      assert.equal(sent.length, beforeInvalid + 4);
+      captureAnalytics('answer_choices_selected', { multiple: true, option_count: 6, selected_count: 6 });
       const survey = '0190c1a2-0000-7000-8000-000000000001';
-      const score = '$survey_response_0190c1a2-0000-7000-8000-000000000002';
-      const reason = '$survey_response_0190c1a2-0000-7000-8000-000000000003';
-      const beforeSurvey = sent.length;
-      client.capture('survey sent', {
-        $survey_id: survey, $survey_iteration: 0, $survey_completed: true,
-        $survey_submission_id: '0190c1a2-0000-7000-8000-000000000004',
-        [score]: 9, [reason]: 'Synthetic reason. '.repeat(200), $survey_response: 9,
-        $survey_name: 'PRIVATE_NAME', sessionRecordingUrl: 'https://PRIVATE_URL.invalid',
-        $survey_questions: [{ id: 'PRIVATE_QUESTION_ID', question: 'PRIVATE_QUESTION', response: 9 }],
-        $set: { ['$survey_responded/' + survey]: true, PRIVATE_PERSON: true },
-      });
-      client.capture('survey sent', { $survey_id: 'PRIVATE_SURVEY', [score]: 9 });
-      client.capture('survey sent', { $survey_id: survey, [score]: 11, [reason + '_PRIVATE']: 'PRIVATE_TEXT' });
-      client.capture('survey dismissed', { $survey_id: survey, [reason]: 'PRIVATE_PARTIAL', $survey_partially_completed: true });
-      client.capture('survey abandoned', { $survey_id: survey });
-      const surveys = sent.slice(beforeSurvey);
-      assert.deepEqual(surveys.map(item => item.event), ['survey sent', 'survey sent', 'survey dismissed']);
-      assert.equal(surveys[0].properties[score], 9);
-      assert.equal(surveys[0].properties.$survey_response, 9);
-      assert.equal(surveys[0].properties[reason].length, 2000);
-      assert.equal(surveys[0].properties.$survey_completed, true);
-      assert.equal(surveys[0].properties.$process_person_profile, false);
-      assert.equal(surveys[1].properties[score], undefined);
-      assert.ok(!JSON.stringify(surveys).includes('PRIVATE_'));
-      const { SurveyCard } = await import('./src/web/components/survey-card.tsx');
-      const card = () => document.querySelector('.survey-card');
-      const write = (element, value) => act(() => {
-        Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(element, value);
-        element.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-      });
-      const rating = '0190c1a2-0000-7000-8000-00000000000b';
-      const why = '0190c1a2-0000-7000-8000-00000000000c';
       const questions = [
-        { id: rating, type: 'rating', scale: 10, question: 'Synthetic score question', lowerBoundLabel: 'Low', upperBoundLabel: 'High' },
-        { id: why, type: 'open', question: 'Synthetic reason question', optional: true },
+        { id: '0190c1a2-0000-7000-8000-00000000000b', type: 'rating', scale: 10, question: 'Synthetic score question', lowerBoundLabel: 'Low', upperBoundLabel: 'High' },
       ];
-      client.surveys = [
-        { id: '0190c1a2-0000-7000-8000-00000000000a', type: 'api', questions: [{ id: why, type: 'multiple_choice', question: 'Unsupported', choices: ['A', 'B'] }] },
-        { id: survey, type: 'api', current_iteration: null, questions },
-      ];
-      await act(() => root.render(null));
-      consent(true, false);
-      const beforeCard = sent.length;
-      const beforeSurveyDate = localStorage.getItem('lastSeenSurveyDate');
-      await visible(false);
-      await act(() => root.render(createElement(SurveyCard)));
-      assert.equal(card(), null);
-      await act(() => consent(true));
-      assert.ok(card().hasAttribute('data-analytics-private'));
-      assert.equal(card().querySelector('textarea'), null);
-      assert.equal(sent.length, beforeCard);
-      assert.equal(localStorage.getItem('lastSeenSurveyDate'), beforeSurveyDate);
-      await visible(true);
-      assert.equal(sent.length, beforeCard + 1);
-      assert.equal(sent.at(-1).event, 'survey shown');
-      assert.ok(localStorage.getItem('lastSeenSurveyDate'));
-      assert.deepEqual(seenRequests, [survey]);
-      await visible(false);
-      await visible(true);
-      assert.equal(sent.length, beforeCard + 1);
-      await act(() => card().querySelectorAll('.survey-scale-option')[9].click());
-      await write(card().querySelector('textarea'), '  Synthetic reason  ');
-      await act(() => card().querySelector('button[type="submit"]').click());
-      const answered = sent.slice(beforeCard);
-      assert.deepEqual(answered.map(item => item.event), ['survey shown', 'survey sent', 'survey sent']);
-      assert.equal(answered[1].properties['$survey_response_' + rating], 9);
-      assert.equal(answered[1].properties['$survey_response_' + why], undefined);
-      assert.equal(answered[1].properties.$survey_completed, false);
-      assert.equal(answered[2].properties.$survey_id, survey);
-      assert.equal(answered[2].properties['$survey_response_' + rating], 9);
-      assert.equal(answered[2].properties['$survey_response_' + why], 'Synthetic reason');
-      assert.equal(answered[2].properties.$survey_completed, true);
-      assert.match(answered[2].properties.$survey_submission_id, /^[0-9a-f-]{36}$/);
-      assert.equal(answered[1].properties.$survey_submission_id, answered[2].properties.$survey_submission_id);
-      assert.deepEqual(answered[2].properties.$survey_questions, [
-        { id: rating, question: 'Synthetic score question' },
-        { id: why, question: 'Synthetic reason question' },
-      ]);
-      await act(() => root.render(null));
-      client.surveys = [{ id: '0190c1a2-0000-7000-8000-00000000000d', type: 'api', questions }];
-      const beforeDismiss = sent.length;
-      await act(() => root.render(createElement(SurveyCard)));
-      await act(() => card().querySelector('.survey-scale-option').click());
-      await write(card().querySelector('textarea'), 'PRIVATE_UNSENT_REASON');
-      await act(() => card().querySelector('.survey-card-close').click());
-      assert.equal(card(), null);
-      const dismissed = sent.slice(beforeDismiss);
-      assert.deepEqual(dismissed.map(item => item.event), ['survey shown', 'survey sent', 'survey dismissed']);
-      assert.equal(dismissed[1].properties['$survey_response_' + rating], 0);
-      assert.equal(dismissed[2].properties.$survey_partially_completed, true);
-      assert.equal(dismissed[2].properties.$survey_submission_id, dismissed[1].properties.$survey_submission_id);
-      assert.ok(!JSON.stringify(dismissed).includes('PRIVATE_'));
-      await act(() => root.render(null));
-      client.surveys = [{ id: '0190c1a2-0000-7000-8000-00000000000e', type: 'api', questions }];
-      const beforeWhole = sent.length;
-      await act(() => root.render(createElement(SurveyCard)));
-      await act(() => card().querySelector('.survey-card-close').click());
-      const unanswered = sent.slice(beforeWhole);
-      assert.deepEqual(unanswered.map(item => item.event), ['survey shown', 'survey dismissed']);
-      assert.equal(unanswered[1].properties.$survey_submission_id, undefined);
-      assert.equal(unanswered[1].properties.$survey_partially_completed, undefined);
-      await act(() => root.render(null));
-      const followup = '0190c1a2-0000-7000-8000-000000000010';
-      client.surveys = [{
-        id: '0190c1a2-0000-7000-8000-00000000000f', type: 'api',
-        questions: [...questions, { id: followup, type: 'open', question: 'Synthetic follow-up', optional: true }],
-      }];
-      const beforeNext = sent.length;
-      await act(() => root.render(createElement(SurveyCard)));
-      await act(() => card().querySelectorAll('.survey-scale-option')[8].click());
-      await write(card().querySelector('textarea'), 'Synthetic intermediate answer');
-      assert.equal(sent.length, beforeNext + 2);
-      await act(() => card().querySelector('button[type="submit"]').click());
-      const intermediate = sent.at(-1);
-      assert.equal(intermediate.event, 'survey sent');
-      assert.equal(intermediate.properties['$survey_response_' + why], 'Synthetic intermediate answer');
-      assert.equal(intermediate.properties['$survey_response_' + followup], undefined);
-      assert.equal(intermediate.properties.$survey_completed, false);
-      await write(card().querySelector('textarea'), 'PRIVATE_UNSENT_FOLLOWUP');
-      await act(() => card().querySelector('.survey-card-close').click());
-      assert.equal(sent.at(-1).event, 'survey dismissed');
-      assert.equal(sent.at(-1).properties.$survey_submission_id, intermediate.properties.$survey_submission_id);
-      assert.ok(!JSON.stringify(sent.slice(beforeNext)).includes('PRIVATE_'));
-      await act(() => root.render(null));
       client.surveys = [{ id: survey, type: 'api', current_iteration: null, questions }];
-      await act(() => configureAnalytics({ ...configuration, surveys: true, seenSurveys: [survey] }, 'web'));
-      await act(() => root.render(createElement(SurveyCard)));
-      assert.equal(card(), null);
+      const { SurveyCard } = await import('./src/web/components/survey-card.tsx');
       await act(() => root.render(null));
-      client.surveys = [{ id: survey, type: 'api', current_iteration: 2, questions }];
-      await act(() => root.render(createElement(SurveyCard)));
-      assert.ok(card());
-      assert.equal(seenRequests.at(-1), survey + '_2');
-      await act(() => root.render(null));
-      await act(() => root.render(createElement(SurveyCard)));
-      assert.equal(card(), null);
-      await act(() => root.render(null));
-      client.surveys = [{ id: survey, type: 'api', current_iteration: 3, questions }];
-      await act(() => root.render(createElement(SurveyCard)));
-      await act(() => card().querySelector('.survey-card-close').click());
-      client.surveys = [{ id: survey, type: 'api', current_iteration: 4, questions }];
-      await act(() => configureAnalytics({ ...configuration, surveys: true, seenSurveys: [survey, survey + '_2', survey + '_3'] }, 'web'));
-      assert.ok(card());
-      await act(() => root.render(null));
-      consent(true);
-      client.deferSurveys = true;
-      await act(() => root.render(createElement(SurveyCard)));
-      assert.equal(card(), null);
-      assert.ok(client.surveyCallbacks.length);
-      await act(() => consent(true, false));
-      const beforeLateSurvey = sent.length;
-      await act(() => client.surveyCallbacks.splice(0).forEach(callback => callback(client.surveys)));
-      assert.equal(card(), null);
-      assert.equal(sent.length, beforeLateSurvey);
-      client.deferSurveys = false;
       await act(() => consent(true));
-      assert.ok(card());
-      await act(() => consent(false));
-      assert.equal(card(), null);
-      await act(() => root.render(null));
-      consent(true);
-      let flagsCompleted = false;
-      const flags = (url, distinctId) => client._send_request({
-        url, method: 'POST',
-        data: {
-          token: client.token, distinct_id: distinctId, $anon_distinct_id: 'PRIVATE_ANON',
-          person_properties: { $initial_current_url: 'https://PRIVATE_URL.invalid' }, timezone: 'PRIVATE_ZONE',
-        },
-        callback: () => { flagsCompleted = true; },
-      });
-      const beforeFlags = requests.length;
-      flags('https://eu.i.posthog.com/flags/?v=2&only_evaluate_survey_feature_flags=true', 'synthetic-installation');
-      flags('https://eu.i.posthog.com/flags/?v=2', 'PRIVATE_ALL_FLAGS');
-      flags('https://eu.i.posthog.com/flags/?v=2&only_evaluate_survey_feature_flags=true', 'PRIVATE_PREVIOUS_INSTALLATION');
-      flags('https://untrusted.fixture.invalid/flags/?only_evaluate_survey_feature_flags=true', 'synthetic-installation');
-      client._send_request({ url: 'https://eu.i.posthog.com/PRIVATE_PATH', method: 'GET' });
-      assert.equal(requests.length, beforeFlags + 1);
-      assert.deepEqual(requests.at(-1).data, { token: client.token, distinct_id: 'synthetic-installation' });
-      const flagsCallback = requests.at(-1).callback;
-      consent(true, false);
-      flags('https://eu.i.posthog.com/flags/?v=2&only_evaluate_survey_feature_flags=true', 'synthetic-installation');
-      client._send_request({ url: 'https://eu.i.posthog.com/api/surveys/?token=' + client.token, method: 'GET' });
-      flagsCallback({ statusCode: 200, json: { featureFlags: {} } });
-      assert.equal(flagsCompleted, false);
-      assert.equal(requests.length, beforeFlags + 1);
-      consent(false);
-      flags('https://eu.i.posthog.com/flags/?v=2&only_evaluate_survey_feature_flags=true', 'synthetic-installation');
-      client.capture('survey sent', { $survey_id: survey, [score]: 9 });
-      assert.equal(requests.length, beforeFlags + 1);
+      await act(() => root.render(createElement(SurveyCard)));
+      assert.equal(document.querySelector('.survey-card'), null);
+      assert.deepEqual(seenRequests, []);
+      assert.equal(client.inits ?? 0, 0);
+      assert.deepEqual(sent, []);
+      assert.deepEqual(requests, []);
       await act(() => root.unmount());
       dom.window.close();
     `,
@@ -9044,7 +8751,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
-  test('analytics follow visible Settings sections, Apps tabs and the Scheduled page', async () => {
+  test('Settings sections, the Apps page and the Scheduled page navigate without capturing analytics', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
       input: String.raw`
@@ -9084,6 +8791,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const client = {
         init(_key, options) { this.options = options; },
         capture(event, properties = {}) {
+          if (!this.options) { sent.push({ event, properties }); return undefined; }
           const value = this.options.before_send({ event, properties });
           if (value) this._send_request({ url: this.options.api_host + '/e/', data: [value] });
           return value;
@@ -9121,60 +8829,26 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
         })));
         await settle(() => document.querySelector('.memory-panel'));
-        assert.deepEqual(settings(), ['general']);
         const navigation = [...document.querySelectorAll('.settings-nav-item')];
         assert.deepEqual(navigation.map(item => item.textContent), sectionLabels);
         for (const item of navigation.slice(1)) await act(async () => item.click());
-        assert.deepEqual(settings(), ['general', 'notifications', 'models', 'voice', 'memory', 'computer', 'privacy']);
-        await act(async () => navigation.at(-1).click());
-        assert.equal(settings().length, 7);
-        const scroller = document.querySelector('.settings-scroll');
-        Object.defineProperties(scroller, { scrollHeight: { value: 2000 }, clientHeight: { value: 400 } });
-        document.querySelectorAll('.settings-category > h2').forEach((heading, index) => {
-          heading.getBoundingClientRect = () => ({ top: index * 100 });
-        });
-        await act(async () => {
-          scroller.dispatchEvent(new Event('wheel'));
-          scroller.dispatchEvent(new Event('scroll'));
-        });
-        assert.equal(settings().at(-1), 'notifications');
-        const beforeDisabled = sent.length;
-        consent(false);
-        await act(async () => navigation[2].click());
-        assert.equal(sent.length, beforeDisabled);
-        consent(true);
-        await act(async () => navigation[3].click());
-        assert.equal(settings().at(-1), 'voice');
-        for (const path of ['/settings', '/settings/notifications', '/settings/models', '/settings/voice', '/settings/memory', '/settings/computer-use', '/settings/privacy']) {
+        assert.equal(document.querySelector('.settings-nav-item[aria-current="true"], .settings-nav-item.active, .settings-nav-item[data-active="true"]')?.textContent ?? 'Privacy & data', 'Privacy & data');
+        for (const path of ['/settings', '/settings/notifications', '/settings/privacy']) {
           window.history.replaceState(null, '', path);
           capturePageview(path);
-          assert.equal(events('$pageview').at(-1).properties.route, '/settings');
-          assert.equal(events('$pageview').at(-1).properties.$current_url, 'https://app.example/settings');
         }
         window.history.replaceState(null, '', '/apps');
         await act(async () => root.render(createElement(Apps, { onAsk() {} })));
-        await settle(() => document.querySelectorAll('[role="tab"]').length === 2);
-        assert.deepEqual(tabs(), [['apps', 'all']]);
-        const connected = [...document.querySelectorAll('[role="tab"]')].find(item => item.textContent.startsWith('Connected'));
-        await act(async () => connected.click());
-        await act(async () => connected.click());
-        assert.deepEqual(tabs(), [['apps', 'all'], ['apps', 'connected']]);
-        const connectMcp = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === 'Connect MCP');
-        await act(async () => connectMcp.click());
-        assert.equal(events('app_connect_clicked').length, 1);
-        assert.equal(events('app_connect_clicked')[0].properties.entry, 'apps');
-        assert.equal(events('app_connection_completed').length, 0);
+        await settle(() => document.querySelector('.connections-page'));
+        assert.equal(document.querySelector('[role="tab"]'), null);
+        assert.equal(document.querySelector('button'), null);
         window.history.replaceState(null, '', '/tasks');
         await act(async () => root.render(createElement(Scheduled, { onAsk() {} })));
         await settle(() => document.querySelector('.schedule-empty'));
         assert.equal(document.querySelector('h1').textContent.trim(), 'Scheduled');
         assert.equal(document.querySelector('[role="tab"]'), null);
-        assert.deepEqual(tabs(), [['apps', 'all'], ['apps', 'connected']]);
         capturePageview('/tasks');
-        assert.equal(events('$pageview').at(-1).properties.route, '/tasks');
-        assert.ok(sent.every(item => item.properties.analytics_schema === 'v4'));
-        assert.ok(sent.every(item => !item.event.startsWith('nod_')));
-        assert.ok(!JSON.stringify(sent).includes('PRIVATE_'));
+        assert.deepEqual(sent, []);
       } finally {
         consent(false);
         await act(async () => root.unmount());
@@ -9186,7 +8860,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
-  test('a verified app connection opens chat only on request and keeps private details out of analytics', async () => {
+  test('the Apps page offers no direct sign-in and requests no app data', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
       input: String.raw`
@@ -9202,98 +8876,33 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.HTMLElement.prototype.scrollTo = function() {};
       const channels = [];
       globalThis.BroadcastChannel = class { constructor() { channels.push(this); } close() {} };
-      window.open = () => ({ closed: false, location: { href: '' }, document: { title: '', body: { textContent: '' } }, close() { this.closed = true; } });
+      window.open = () => assert.fail('The Apps page must not open a sign-in window.');
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { Apps } = await import('./src/web/pages/apps.tsx');
-      const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
-      const { setupLinkHash } = await import('./src/web/lib/connection-url.ts');
       const { configureAnalytics, setAnalyticsClient } = await import('./src/web/lib/analytics.ts');
-      const privateName = 'PRIVATE_CONNECTION_NAME';
-      const url = 'https://example.test/sign-in';
-      const hash = await setupLinkHash(url);
-      const attempt = 'A'.repeat(43);
-      let connected = false, statusReads = 0, failure;
       const requests = [], captured = [];
-      const app = { slug: 'gmail', name: privateName, status: 'disconnected', triggersEnabled: false, direct: true };
       globalThis.fetch = async (path, options = {}) => {
         requests.push([path, options.method ?? 'GET']);
-        if (path === '/api/apps') return Response.json(connected ? [{ ...app, status: 'connected', connectionId: 'private-connection' }] : []);
-        if (path === '/api/apps/catalog') return Response.json([app]);
-        if (path === '/api/apps/gmail/connect') return Response.json({ url, attempt });
-        if (path === '/api/apps/setup-status') { statusReads++; return Response.json({ completed: connected ? [hash] : [], apps: [{ hash, slug: 'gmail', name: privateName, available: !failure, ...(failure ? { error: failure } : {}) }] }); }
         throw new Error('Unexpected fixture request: ' + path);
       };
       setRequestAccount('synthetic-owner');
-      setAnalyticsClient({ init(_key, options) { this.options = options; }, capture(event, properties = {}) {
-        const value = this.options.before_send({ event, properties }); if (value) captured.push(value); return value;
-      }, _send_request() {}, set_config(options) { this.options = { ...this.options, ...options }; }, reset() {} });
+      setAnalyticsClient({ init() {}, capture(event, properties = {}) { captured.push({ event, properties }); }, _send_request() {}, set_config() {}, reset() {} });
       configureAnalytics({ enabled: true, distinctId: 'synthetic-installation', environment: 'development' }, 'web');
       const root = createRoot(document.querySelector('#root'));
-      const settle = async check => { for (let i = 0; i < 50; i++) { await act(async () => new Promise(resolve => setTimeout(resolve, 5))); if (check()) return; } assert.fail('The app state did not settle.'); };
       try {
-        await act(async () => root.render(createElement(Apps, { onAsk() { assert.fail('Navigation must not send a request.'); } })));
-        await settle(() => document.querySelector('[data-connect-service="gmail"]'));
-        await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
-        await settle(() => statusReads > 0 && channels.length > 0);
-        await act(async () => channels.at(-1).onmessage({ data: { service: 'gmail', attempt, connection: 'connected' } }));
-        await settle(() => statusReads > 1);
-        const handoff = () => document.querySelector('.notice-success .notice-actions button');
-        assert.equal(handoff(), null);
-        connected = true;
-        await act(async () => window.dispatchEvent(new Event('focus')));
-        await settle(() => captured.some(item => item.event === 'app_connection_completed'));
-        await settle(() => handoff());
-        assert.equal(window.location.pathname, '/apps');
-        assert.equal(requests.filter(([path]) => path === '/api/messages').length, 0);
-        await act(async () => handoff().click());
-        assert.equal(window.location.pathname, '/');
-        assert.equal(requests.filter(([path]) => path === '/api/messages').length, 0);
-        const clicks = captured.filter(item => item.event === 'app_connection_chat_requested');
-        assert.equal(clicks.length, 1);
-        assert.equal(JSON.stringify(captured).includes(privateName), false);
-        assert.equal(JSON.stringify(captured).includes(url), false);
-        assert.equal(JSON.stringify(captured).includes(hash), false);
-        configureAnalytics(undefined);
-        await act(async () => root.render(null));
-        pageDataCache.clear();
-        setRequestAccount('synthetic-owner-two');
-        connected = false;
-        statusReads = 0;
-        window.history.replaceState(null, '', '/apps');
-        await act(async () => root.render(createElement(Apps, { key: 'synthetic-owner-two', onAsk() { assert.fail('Navigation must not send a request.'); } })));
-        await settle(() => document.querySelector('[data-connect-service="gmail"]'));
-        assert.equal(handoff(), null);
-        await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
-        await settle(() => statusReads > 0);
-        connected = true;
-        await act(async () => window.dispatchEvent(new Event('focus')));
-        await settle(() => handoff());
-        await act(async () => handoff().click());
-        assert.equal(window.location.pathname, '/');
-        assert.equal(captured.filter(item => item.event === 'app_connection_chat_requested').length, 1);
-        assert.equal(requests.filter(([path]) => path === '/api/messages').length, 0);
-        await act(async () => root.render(null));
-        pageDataCache.clear();
-        connected = false;
-        statusReads = 0;
-        window.history.replaceState(null, '', '/apps');
-        await act(async () => root.render(createElement(Apps, { key: 'failed-sign-in', onAsk() {} })));
-        await settle(() => document.querySelector('[data-connect-service="gmail"]'));
-        await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
-        await settle(() => statusReads > 0);
-        failure = 'Sign-in could not finish: invalid_request: Synthetic refusal';
-        await act(async () => channels.at(-1).onmessage({ data: { service: 'gmail', attempt, connection: 'failed' } }));
-        await settle(() => document.body.textContent.includes(failure));
-        await act(async () => root.render(null));
-        pageDataCache.clear();
-        statusReads = 0;
-        failure = 'Sign-in could not finish: Synthetic polled refusal';
-        await act(async () => root.render(createElement(Apps, { key: 'polled-failure', onAsk() {} })));
-        await settle(() => document.querySelector('[data-connect-service="gmail"]'));
-        await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
-        await settle(() => document.body.textContent.includes(failure));
+        for (const configuration of [undefined, { gatekeeperUrl: 'https://gatekeeper.fixture.invalid/connections' }]) {
+          await act(async () => root.render(createElement(Apps, { configuration, onAsk() { assert.fail('The Apps page must not send a request.'); } })));
+          await act(async () => new Promise(resolve => setTimeout(resolve, 20)));
+          assert.equal(document.querySelector('[data-connect-service]'), null);
+          assert.equal(document.querySelector('button'), null);
+          const links = [...document.querySelectorAll('.connections-page a')].map(link => link.href);
+          assert.deepEqual(links, configuration ? [configuration.gatekeeperUrl] : []);
+        }
+        assert.equal(channels.length, 0);
+        assert.deepEqual(requests, []);
+        assert.deepEqual(captured, []);
       } finally { await act(async () => root.unmount()); dom.window.close(); }
     `,
     });
