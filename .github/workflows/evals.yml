@@ -55,7 +55,8 @@ concurrency:
 jobs:
   plan:
     name: Plan eval shards
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    if: github.event_name != 'schedule' || github.repository == 'n8n-io/nod'
+    runs-on: ${{ vars.RUNNER_MEDIUM || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 10
     outputs:
       run: ${{ steps.plan.outputs.run }}
@@ -219,7 +220,7 @@ jobs:
     name: 'Eval ${{ matrix.side }} (${{ matrix.shard }}/${{ matrix.total }})'
     needs: plan
     if: needs.plan.outputs.run == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.RUNNER_MEDIUM || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: ${{ (inputs.tier || 'full') == 'full' && 180 || 90 }}
     strategy:
       fail-fast: false
@@ -228,6 +229,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://nod:nod-evals@127.0.0.1:5432/nod_evals
       NOD_EVAL_WORKSPACE_IMAGE: nod-eval-workspace
       NOD_EVAL_BROWSER_IMAGE: nod-eval-browser
+      DOCKER_GHA_CACHE: ${{ vars.RUNNER_MEDIUM && !startsWith(vars.RUNNER_MEDIUM, 'blacksmith-') && 'evals' || '' }}
     steps:
       - name: Start a disposable PostgreSQL with room for parallel attempts
         run: >-
@@ -249,13 +251,20 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Set up the Docker layer cache
+        if: env.DOCKER_GHA_CACHE == ''
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
         with:
           cache-key: n8n-io/nod/evals
+      - name: Set up Docker Buildx on a GitHub-hosted runner
+        if: env.DOCKER_GHA_CACHE != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Give Docker builds the GitHub Actions cache
+        if: env.DOCKER_GHA_CACHE != ''
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
       - name: Build the workspace and browser images
         run: |
-          docker buildx build --load --file Dockerfile.workspace --tag "$NOD_EVAL_WORKSPACE_IMAGE" .
-          docker buildx build --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
+          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-workspace --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-workspace} --load --file Dockerfile.workspace --tag "$NOD_EVAL_WORKSPACE_IMAGE" .
+          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
       - name: Wait for PostgreSQL
         run: timeout 60 sh -c 'until docker exec evals-postgres pg_isready -h 127.0.0.1 -U nod -d nod_evals; do sleep 1; done'
       - name: Run shard
@@ -299,7 +308,7 @@ jobs:
     name: Capability evals
     needs: [plan, shard]
     if: ${{ !cancelled() && (needs.plan.outputs.noop == 'true' || needs.plan.outputs.run == 'true') }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ${{ vars.RUNNER_LARGE || 'blacksmith-8vcpu-ubuntu-2404' }}
     timeout-minutes: 180
     outputs:
       verdict: ${{ steps.merge.outputs.verdict }}
@@ -307,6 +316,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://nod:nod-evals@127.0.0.1:5432/nod_evals
       NOD_EVAL_WORKSPACE_IMAGE: nod-eval-workspace
       NOD_EVAL_BROWSER_IMAGE: nod-eval-browser
+      DOCKER_GHA_CACHE: ${{ vars.RUNNER_LARGE && !startsWith(vars.RUNNER_LARGE, 'blacksmith-') && 'evals' || '' }}
     steps:
       - name: Check out the code under test
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -345,15 +355,21 @@ jobs:
             --publish 127.0.0.1:5432:5432 postgres:17-alpine -c max_connections=300
           timeout 60 sh -c 'until docker exec evals-postgres pg_isready -h 127.0.0.1 -U nod -d nod_evals; do sleep 1; done'
       - name: Set up Docker layer cache for gate resampling
-        if: needs.plan.outputs.run == 'true' && needs.plan.outputs.baseline_ref != ''
+        if: needs.plan.outputs.run == 'true' && needs.plan.outputs.baseline_ref != '' && env.DOCKER_GHA_CACHE == ''
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
         with:
           cache-key: n8n-io/nod/evals
+      - name: Set up Docker Buildx on a GitHub-hosted runner
+        if: needs.plan.outputs.run == 'true' && needs.plan.outputs.baseline_ref != '' && env.DOCKER_GHA_CACHE != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Give Docker builds the GitHub Actions cache
+        if: needs.plan.outputs.run == 'true' && needs.plan.outputs.baseline_ref != '' && env.DOCKER_GHA_CACHE != ''
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
       - name: Build images for gate resampling
         if: needs.plan.outputs.run == 'true' && needs.plan.outputs.baseline_ref != ''
         run: |
-          docker buildx build --load --file Dockerfile.workspace --tag "$NOD_EVAL_WORKSPACE_IMAGE" .
-          docker buildx build --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
+          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-workspace --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-workspace} --load --file Dockerfile.workspace --tag "$NOD_EVAL_WORKSPACE_IMAGE" .
+          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
       - name: Merge shards and score
         id: merge
         env:
