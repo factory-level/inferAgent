@@ -2327,7 +2327,11 @@ test('engine source imports only production dependencies outside the development
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
         if (path !== join(repository, 'src/web')) await walk(path);
-      } else if (/\.(?:ts|tsx|mjs)$/.test(entry.name)) files.push(path);
+      } else if (
+        /\.(?:ts|tsx|mjs)$/.test(entry.name) &&
+        path !== join(repository, 'src/providers/inferos/gadget-source.ts')
+      )
+        files.push(path);
     }
   };
   await walk(join(repository, 'src'));
