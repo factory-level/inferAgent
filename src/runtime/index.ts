@@ -284,6 +284,7 @@ export function createAgentRuntime(dependencies: {
   skills?: SkillLibrary;
   documentation?: Documentation;
   flights?: FlightSearch;
+  externalApps?: boolean;
   redactError?(text: string): string;
   redactCommand?(text: string): string;
   observe?(turnId: string, event: RuntimeObservation): void;
@@ -998,7 +999,13 @@ export function createAgentRuntime(dependencies: {
         };
       const bind = (turn: Turn, take: () => Promise<unknown>): AgentTool[] =>
         [
-          ...nodTools(turn, skills, dependencies.documentation, dependencies.flights),
+          ...nodTools(
+            turn,
+            skills,
+            dependencies.documentation,
+            dependencies.flights,
+            dependencies.externalApps,
+          ),
           ...(context.proactivity ? [] : connectedTools(turn)),
         ]
           .filter(

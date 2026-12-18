@@ -747,6 +747,11 @@ test(
             model: { provider: 'fixture', name: 'fixture', configured: true },
           }, { channels: false, heartbeat: false });
           const headers = { host: 'localhost:' + port, origin: 'http://localhost:' + port, cookie: accessCookie(port) + '=' + await accessKey(data) };
+          const refused = await application.app.inject({ method: 'POST', url: '/api/apps/gmail/connect', headers, payload: {} });
+          assert.equal(refused.statusCode, 403, refused.body);
+          assert.match(refused.json().error, /inferOS Gatekeepers/);
+          const listed = await application.app.inject({ url: '/api/apps', headers });
+          assert.equal(listed.statusCode, 403, listed.body);
           const save = async (speechVoice, speechReply = 'auto') => {
             const response = await application.app.inject({ method: 'PATCH', url: '/api/preferences', headers, payload: { speechVoice, speechReply } });
             assert.equal(response.statusCode, 200, response.body);
@@ -1428,7 +1433,7 @@ test(
         },
       },
     };
-    const application = await createApplication(adapters, { workers: false });
+    const application = await createApplication(adapters, { workers: false, externalApps: true });
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
@@ -1559,7 +1564,10 @@ test(
         await settledJournal((entries) => entries.filter(updated).length >= 20)
       ).filter(updated);
       assert.equal(updatedEntries.length, 20);
-      assert.doesNotMatch(JSON.stringify(updatedEntries), /synthetic-updated-key/);
+      assert.doesNotMatch(
+        JSON.stringify(updatedEntries),
+        /Maribel|Exampleton|synthetic-updated-key/,
+      );
       publishSecrets!(['synthetic-newest-key']);
       failureText =
         'Synthetic credential update failure for Maribel Exampleton: synthetic-updated-key synthetic-newest-key';
@@ -1575,7 +1583,7 @@ test(
       assert.equal(credentialEntries.length, 20);
       assert.doesNotMatch(
         JSON.stringify(credentialEntries),
-        /synthetic-updated-key|synthetic-newest-key/,
+        /Maribel|Exampleton|synthetic-updated-key|synthetic-newest-key/,
       );
       await pool.query('DELETE FROM app_connections WHERE id=$1', [connectionId]);
       adapters.integrations.configured = false;

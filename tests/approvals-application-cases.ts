@@ -819,7 +819,7 @@ export const approvalCases = inParts(
           },
         },
       },
-      { channels: false, rateLimit: false },
+      { channels: false, rateLimit: false, externalApps: true },
     );
     integrationFixture.register(application.app);
     const headers = {

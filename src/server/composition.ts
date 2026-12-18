@@ -779,6 +779,7 @@ export async function createApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    externalApps?: boolean;
     starting?: (step: string) => void;
   } = {},
 ) {
@@ -814,6 +815,7 @@ async function initializeApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    externalApps?: boolean;
     starting?: (step: string) => void;
   },
   diagnostics: {
@@ -992,6 +994,7 @@ async function initializeApplication(
   const analyzeImages =
     adapters.imageCurator && createImageAnalysis(ledger.curator(adapters.imageCurator));
   const runtime = createAgentRuntime({
+    externalApps: options.externalApps ?? false,
     checkAccess: () => assertInferlabTurnAccess(app),
     agent: ledger.agent(adapters.agent),
     withExecution: ledger.withExecution,
@@ -1475,8 +1478,9 @@ async function initializeApplication(
     if (isQuietTime(prefs)) return 'it is quiet hours';
     return preparationBlocked();
   };
+  const externalApps = options.externalApps ?? false;
   const integrations = await createIntegrations(pool, {
-    externalApps: false,
+    externalApps,
     localFiles,
     mailCheck: async (...args) => {
       const pause = await preparationPause();
@@ -2088,7 +2092,31 @@ async function initializeApplication(
       .flatMap((connection) => (connection.accountName ? [connection.accountName] : []));
   await localAccounts.initialize();
   const appReads = {
-    accounts: async (): Promise<AppAccount[]> => [],
+    accounts: async (client?: import('pg').PoolClient): Promise<AppAccount[]> => {
+      if (!externalApps) return [];
+      const connected = (await integrations.list(ownerId, { refresh: false, client })).filter(
+        (account) =>
+          account.status === 'connected' &&
+          !account.savedLogin &&
+          !account.disconnectPending &&
+          account.connectionId,
+      );
+      const accounts = await Promise.all(
+        connected.map(async (account) => {
+          const binding = await integrations.binding(account.connectionId!, client);
+          return binding
+            ? {
+                connectionId: account.connectionId!,
+                binding,
+                slug: account.slug,
+                name: account.name,
+                ...(account.accountEmail ? { email: account.accountEmail } : {}),
+              }
+            : undefined;
+        }),
+      );
+      return accounts.filter((account) => account !== undefined);
+    },
     search: async (account: AppAccount, query: string, signal: AbortSignal) => {
       signal.throwIfAborted();
       if ((await integrations.binding(account.connectionId)) !== account.binding)
@@ -2661,12 +2689,14 @@ async function initializeApplication(
       skipTurn: async (sourceId) =>
         sourceId.startsWith('proactivity:') && !(await proactivity.canRun()),
       accountProfile,
-      connectedApps: async () => [],
-      mcpServers: async () => {
-        if (!adapters.gatekeeper) return [];
-        await assertInferlabWorkAccess(app);
-        return adapters.gatekeeper.servers();
-      },
+      connectedApps: externalApps ? integrations.connectedApps : async () => [],
+      mcpServers: externalApps
+        ? discovered.servers
+        : async () => {
+            if (!adapters.gatekeeper) return [];
+            await assertInferlabWorkAccess(app);
+            return adapters.gatekeeper.servers();
+          },
       memoryContext: memory.context,
       recall: personal.recall,
       learnedSkills: learnedSkills.index,
@@ -2723,7 +2753,38 @@ async function initializeApplication(
           validateScheduledInstructions(origin.scheduleInstruction);
         await tasks.inherit(turn);
       },
-      connections: async (action) => {
+      connections: async (...args) => {
+        const [action] = args;
+        if (externalApps) {
+          const result = await integrations.manageConnections(...args);
+          if (!('url' in result) || !('name' in result) || typeof result.name !== 'string')
+            return result;
+          const turn = args[2];
+          try {
+            if (!turn) throw new Error('The connection needs an active conversation.');
+            const message = await communication.present(
+              turn.threadId,
+              {
+                kind: 'connection',
+                app: result.name,
+                operation: 'operation' in result ? result.operation : 'connect',
+                ...('account' in result ? { account: result.account } : {}),
+                next: 'complete_private_sign_in',
+              },
+              undefined,
+              turn.turnId,
+            );
+            return { ...result, message };
+          } catch (error) {
+            await integrations
+              .abandonSetup(
+                createHash('sha256').update(new URL(result.url).href).digest('hex'),
+                'unknown',
+              )
+              .catch((cleanup) => logFailure('connection_abandon', cleanup));
+            throw error;
+          }
+        }
         if (action !== 'list' && action !== 'discover')
           throw new Error('Connections are managed through inferOS Gatekeepers.');
         await assertInferlabWorkAccess(app);
@@ -3145,9 +3206,10 @@ async function initializeApplication(
           });
         }
         if (
-          action === 'CONNECTED_MCP_CALL' ||
-          action === 'CONNECTED_HTTP' ||
-          action === 'SEARCH_TOOLS'
+          !externalApps &&
+          (action === 'CONNECTED_MCP_CALL' ||
+            action === 'CONNECTED_HTTP' ||
+            action === 'SEARCH_TOOLS')
         ) {
           throw new Error(
             'Connections are managed through inferOS Gatekeepers. Direct app tools are disabled.',
@@ -3229,7 +3291,8 @@ async function initializeApplication(
           });
         }
         const localAction: boolean = isLocalFilesAction(action);
-        if (!localAction) throw new Error('External app tools must use inferOS Gatekeepers.');
+        if (!localAction && !externalApps)
+          throw new Error('External app tools must use inferOS Gatekeepers.');
         await integrations.assertOffered(ownerId, action, options.signal);
         const prepare = () =>
           hasWorkspaceFiles(args)
