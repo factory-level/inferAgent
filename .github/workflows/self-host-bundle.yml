@@ -72,12 +72,11 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           cache: pnpm
       - name: Install packaging dependencies
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Check release integrity and refusal paths
         run: node --test --test-name-pattern='server (release|bundle)' desktop/test/runtime-assets.test.mjs
@@ -158,8 +157,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
       - name: Download the tested AMD64 bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

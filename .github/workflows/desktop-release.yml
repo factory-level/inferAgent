@@ -80,8 +80,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
       - name: Wait for CI on the release commit
         if: github.event_name == 'push'
         env:
@@ -174,12 +172,11 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           cache: pnpm
       - name: Install validation dependencies
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
         if: env.DOCKER_GHA_CACHE == ''
@@ -264,8 +261,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           architecture: ${{ matrix.node_arch }}
           cache: pnpm
           cache-dependency-path: |
@@ -279,6 +274,7 @@ jobs:
       - name: Install and build without signing credentials
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
@@ -336,8 +332,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           architecture: ${{ matrix.node_arch }}
           cache: pnpm
           cache-dependency-path: |
@@ -351,6 +345,7 @@ jobs:
       - name: Install and build without signing credentials
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
@@ -486,8 +481,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           cache: pnpm
       - name: Reuse the published Windows runtime
         if: env.NOD_WINDOWS_RUNTIME_TAG != ''
@@ -497,6 +490,7 @@ jobs:
       - if: env.NOD_WINDOWS_RUNTIME_TAG == ''
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
         if: env.NOD_WINDOWS_RUNTIME_TAG == '' && env.DOCKER_GHA_CACHE == ''
@@ -575,8 +569,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -584,6 +576,7 @@ jobs:
           cache: false
       - env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
@@ -632,8 +625,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -641,6 +632,7 @@ jobs:
           cache: false
       - env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
@@ -735,8 +727,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
       - name: Download the release assets in parallel
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

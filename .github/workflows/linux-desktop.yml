@@ -67,8 +67,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
-          registry-url: https://npm.pkg.github.com
-          scope: '@factory-level'
           cache: pnpm
           cache-dependency-path: |
             pnpm-lock.yaml
@@ -85,6 +83,7 @@ jobs:
       - name: Install locked dependencies
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
