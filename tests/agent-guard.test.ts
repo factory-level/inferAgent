@@ -1,3 +1,4 @@
+import type { ProviderUsageEvent } from '../src/ports/provider-usage.ts';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import type { Pool } from 'pg';
+import pg, { type Pool } from 'pg';
 import { Compile } from 'typebox/compile';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 import { unified } from 'unified';
@@ -35,6 +36,28 @@ import { coreSkills } from '../src/runtime/prompt.ts';
 import { localResultTimes } from '../src/runtime/time-context.ts';
 import { memoryActions, nodActions, toolDefinitions } from '../src/runtime/tools.ts';
 import { createAgentRuntime } from '../src/runtime/index.ts';
+import {
+  assertConformance,
+  CANONICAL_WORKLOAD,
+  canonicalModelScript,
+  conformanceCollector,
+  fakeToolDriver,
+} from '@inferlab/infereval-capture/conformance';
+import {
+  capturePolicy,
+  createEvaluationCapture,
+  type EvaluationScope,
+  type OperationalEvent,
+} from '../src/providers/infereval/index.ts';
+import { redactEvaluationPayload } from '../src/server/evaluation-capture.ts';
+import { createLedger } from '../src/server/ledger.ts';
+import type { EvaluationCapture } from '../src/ports/evaluation-capture.ts';
+import {
+  assertLedgerAgrees,
+  evidenceCost,
+  type LedgerRow,
+  pricedRequests,
+} from '../evals/src/evidence.ts';
 import {
   inlineAppResult,
   privateEmailResult,
@@ -121,6 +144,7 @@ async function fixture(
   ) => Promise<void>,
   overrides: Partial<RuntimeContext> = {},
   runtimeOptions: Partial<Parameters<typeof createAgentRuntime>[0]> = {},
+  decorate: (agent: Agent) => Agent = (agent) => agent,
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'nod-session-'));
   const replies: string[] = [];
@@ -168,7 +192,7 @@ async function fixture(
     dispose: () => {},
   };
   const runtime = createAgentRuntime({
-    agent,
+    agent: decorate(agent),
     skills: createSkillLibrary(
       fileURLToPath(new URL('../src/runtime/skills/', import.meta.url)),
       coreSkills,
@@ -4012,4 +4036,382 @@ test('revocation while a workspace action waits prevents executing it', async ()
     /revoked/,
   );
   assert.equal(ran, false);
+});
+
+function evaluationFixture(scope: EvaluationScope, admitted: EvaluationScope = scope) {
+  const { collector, events } = conformanceCollector({
+    app: 'inferagent',
+    company_id: admitted.tenantId,
+    space_id: admitted.spaceId,
+  });
+  const capture = createEvaluationCapture({
+    collector,
+    policy: capturePolicy('filtered', 'synthetic-conformance'),
+    scope,
+    owner: 'synthetic-owner',
+    redact: redactEvaluationPayload,
+  });
+  return { capture, events };
+}
+
+function modelStep(emit: (event: AgentEvent) => void, text?: string) {
+  const { answered, price } = CANONICAL_WORKLOAD.completion;
+  const requestRef = randomUUID();
+  emit({ type: 'turn_start', requested: answered, requestRef });
+  if (text) {
+    emit({ type: 'message_start' });
+    emit({ type: 'text_delta', text });
+  }
+  emit({
+    type: 'model_usage',
+    status: 'succeeded',
+    id: randomUUID(),
+    provider: answered.provider,
+    model: answered.model,
+    inputTokens: 12,
+    outputTokens: 8,
+    cacheReadTokens: 4,
+    cacheWriteTokens: 6,
+    cacheWrite1hTokens: 4,
+    totalTokens: 30,
+    costUsd: price.amount_usd,
+    pricingSignature: price.pricing_signature,
+    costSource: 'sdk_estimate',
+    createdAt: new Date().toISOString(),
+    requestRef,
+  });
+  if (text) {
+    emit({ type: 'message_end', status: 'succeeded' });
+    emit({ type: 'final', text });
+  }
+}
+
+async function canonicalWorkload(capture: EvaluationCapture, decorate?: (agent: Agent) => Agent) {
+  const model = canonicalModelScript();
+  const lookup = fakeToolDriver();
+  await fixture(
+    async (tools, emit) => {
+      for (;;) {
+        const turn = model.next();
+        if (turn.type === 'text') return modelStep(emit, turn.text);
+        modelStep(emit);
+        const name = [...tools.keys()].find((tool) => tool.endsWith(turn.toolName))!;
+        await tools.get(name)!.execute(turn.input, { callId: turn.toolCallId });
+      }
+    },
+    {
+      threadId: randomUUID(),
+      sessionId: randomUUID(),
+      prompt: CANONICAL_WORKLOAD.prompt,
+      mcpServers: [
+        {
+          connectionId: 'synthetic-connection',
+          pathId: 'synthetic-path',
+          service: 'conformance',
+          name: 'Conformance',
+          accountName: 'Synthetic account',
+          tools: [
+            { name: lookup.name, description: lookup.description, inputSchema: lookup.inputSchema },
+          ],
+        },
+      ],
+      integration: async (action, args) => {
+        assert.equal(action, 'CONNECTED_MCP_CALL');
+        return lookup.invoke(args.input);
+      },
+    },
+    { capture },
+    decorate,
+  );
+  return lookup;
+}
+
+test('InferEval capture records the canonical workload through runTurn as conforming operational events', async () => {
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  const { capture, events } = evaluationFixture(scope);
+  const lookup = await canonicalWorkload(capture);
+  assert.ok(await capture.flush());
+  const result = assertConformance(events);
+  assert.equal(result.app, 'inferagent');
+  assert.equal(result.entrypoint, 'thread.runTurn');
+  assert.deepEqual(result.cost, { usage: 'reported', price_source: 'sdk_estimate' });
+  const responses = events.filter((event) => event.kind === 'model.response');
+  assert.equal(responses.length, 2);
+  for (const response of responses)
+    assert.deepEqual(
+      (({ answered_provider, answered_model, usage_observation, price }) => ({
+        answered_provider,
+        answered_model,
+        usage_observation,
+        price,
+      }))(response.payload as Record<string, unknown>),
+      {
+        answered_provider: CANONICAL_WORKLOAD.completion.answered.provider,
+        answered_model: CANONICAL_WORKLOAD.completion.answered.model,
+        usage_observation: {
+          status: 'reported',
+          unit: 'model_tokens',
+          input_units: 12,
+          output_units: 8,
+          cache_read_units: 4,
+          cache_write_units: 6,
+          cache_write_1h_units: 4,
+        },
+        price: {
+          amount_usd: CANONICAL_WORKLOAD.completion.price.amount_usd,
+          source: 'sdk_estimate',
+          billing: 'billed',
+          pricing_signature: CANONICAL_WORKLOAD.completion.price.pricing_signature,
+        },
+      },
+    );
+  assert.equal(lookup.calls.length, 1);
+  assert.ok(events.every((event) => event.source.native.owner_id !== 'synthetic-owner'));
+});
+
+test(
+  'InferEval cost evidence for the canonical workload agrees with the model_usage ledger',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const schema = `test_cost_evidence_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    t.after(async () => {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    await pool.query(
+      'CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text NOT NULL); CREATE TABLE preferences(owner_id text PRIMARY KEY,time_zone text,proactive_paused boolean DEFAULT false);',
+    );
+    const ledger = createLedger({ pool, ownerId: 'synthetic-owner' });
+    await ledger.initialize();
+    await pool.query("INSERT INTO preferences(owner_id) VALUES('synthetic-owner')");
+    const { capture, events } = evaluationFixture({
+      tenantId: 'synthetic-tenant',
+      spaceId: randomUUID(),
+    });
+    const usage = (operation: string, costUsd: number) =>
+      ({
+        id: randomUUID(),
+        provider: 'synthetic',
+        model: 'synthetic',
+        category: 'agent',
+        operation,
+        status: 'succeeded',
+        durationMs: 1,
+        inputTokens: 5,
+        cacheReadTokens: 50,
+        costUsd,
+      }) as ProviderUsageEvent;
+    await canonicalWorkload(capture, (agent) =>
+      ledger.agent({
+        ...agent,
+        open: async (options) => {
+          const opened = await agent.open(options);
+          return {
+            ...opened,
+            prompt: async (...request: Parameters<typeof opened.prompt>) => {
+              options.onEvent({ type: 'provider_usage', usage: usage('cache_warm', 0.002) });
+              await opened.prompt(...request);
+              options.onEvent({ type: 'provider_usage', usage: usage('compaction', 0.003) });
+              options.onEvent({ type: 'provider_usage', usage: usage('cache_warm', 0.004) });
+            },
+          };
+        },
+      }),
+    );
+    await ledger.flush();
+    assert.ok(await capture.flush());
+    assertConformance(events.filter((event) => event.run_id === events[0]!.run_id));
+    const { rows } = await pool.query<LedgerRow>(
+      'SELECT id,run_id::text,cost_usd,details FROM model_usage',
+    );
+    assert.equal(rows.filter((row) => row.details.operation === 'cache_warm').length, 2);
+    const requests = pricedRequests(events as unknown as OperationalEvent[]);
+    assert.equal(requests.length, 3);
+    assert.ok(
+      events.some(
+        (event) =>
+          event.kind === 'model.request' &&
+          (event.payload as { task?: unknown }).task === 'pi.cache_warm',
+      ),
+    );
+    assertLedgerAgrees(requests, rows);
+    assert.equal(
+      evidenceCost(events as unknown as OperationalEvent[]).costUsd?.toFixed(5),
+      '0.00384',
+    );
+    const priced = rows.find((row) => row.details.operation !== 'cache_warm')!;
+    priced.cost_usd = (priced.cost_usd ?? 0) + 0.01;
+    assert.throws(
+      () => assertLedgerAgrees(requests, rows),
+      /disagrees with the model_usage ledger/,
+    );
+  },
+);
+
+test('InferEval capture records tool calls that Pi or the spending limit refuse before they run', async () => {
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  const { capture, events } = evaluationFixture(scope);
+  await fixture(
+    async (tools, emit) => {
+      modelStep(emit);
+      emit({
+        type: 'tool_settled',
+        callId: 'rejected-call',
+        name: 'synthetic_missing_tool',
+        input: { value: 1 },
+        error: 'Tool synthetic_missing_tool not found',
+      });
+      await tools
+        .get('apps')!
+        .execute({ action: 'SYNTHETIC_ACTION', args: {} }, { callId: 'refused-call' })
+        .catch(() => undefined);
+      emit({ type: 'tool_settled', callId: 'refused-call', name: 'apps', input: {}, error: 'x' });
+      modelStep(emit, 'Stopped.');
+    },
+    { spendingLimitReached: { monthlyUsd: 25 } },
+    { capture },
+  );
+  await capture.flush();
+  assert.deepEqual(
+    events
+      .filter((event) => event.kind.startsWith('tool.'))
+      .map((event) => [event.kind, event.correlation.call_id]),
+    [
+      ['tool.requested', 'rejected-call'],
+      ['tool.error', 'rejected-call'],
+      ['tool.requested', 'refused-call'],
+      ['tool.denied', 'refused-call'],
+    ],
+  );
+});
+
+test('InferEval capture prices every billed model request as its own model step', async () => {
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  const { capture, events } = evaluationFixture(scope);
+  const usage = (operation: string, status = 'succeeded') =>
+    ({
+      id: randomUUID(),
+      provider: 'synthetic',
+      model: 'synthetic',
+      category: 'agent',
+      operation,
+      status,
+      durationMs: 1,
+      inputTokens: 7,
+      outputTokens: 3,
+      costUsd: 0.001,
+    }) as ProviderUsageEvent;
+  let turnId = '';
+  await fixture(
+    async (_tools, emit, options) => {
+      turnId = options.runId;
+      modelStep(emit);
+      emit({ type: 'provider_usage', usage: usage('compaction') });
+      emit({ type: 'provider_usage', usage: usage('cache_warm') });
+      emit({ type: 'provider_usage', usage: usage('classify') });
+      modelStep(emit, 'Done.');
+    },
+    {},
+    { capture },
+  );
+  await capture.model('classification', 'decision.synthetic', {}, async (report) => {
+    report(usage('decision'));
+    report(usage('decision', 'failed'));
+    return 'ok';
+  });
+  await capture.billed('speech.synthesize', 'chat', usage('synthesize'));
+  await capture.flush();
+  const priced = events.filter(
+    (event) =>
+      event.kind === 'model.response' &&
+      (event.payload as { usage_observation?: { status?: string } }).usage_observation?.status ===
+        'reported',
+  );
+  const entry = (event: (typeof events)[number]) => event.source.entrypoint;
+  assert.deepEqual(priced.filter((event) => event.run_id === turnId).length, 3);
+  assert.deepEqual(
+    priced
+      .filter((event) => event.run_id !== turnId)
+      .map(entry)
+      .sort(),
+    ['decision.synthetic', 'decision.synthetic', 'pi.cache_warm', 'speech.synthesize'],
+  );
+  for (const response of priced) {
+    const payload = response.payload as { answered_model?: string; price?: { source?: string } };
+    assert.ok(payload.answered_model);
+    assert.equal(payload.price?.source, 'sdk_estimate');
+  }
+});
+
+test('InferEval capture keeps private memory out and records nothing for an unadmitted Space', async () => {
+  const secret = 'Synthetic private memory 7f3a';
+  const scope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+  for (const admitted of [scope, { ...scope, spaceId: randomUUID() }]) {
+    const { capture, events } = evaluationFixture(scope, admitted);
+    await fixture(
+      async (tools, emit) => {
+        modelStep(emit);
+        await tools
+          .get('memory')!
+          .execute(
+            { action: 'memory_save', args: { path: 'notes/synthetic.md', text: secret } },
+            { callId: 'synthetic-call' },
+          )
+          .catch(() => undefined);
+        modelStep(emit, 'Saved.');
+      },
+      { prompt: secret, manage: async () => ({ saved: secret }) },
+      { capture },
+    );
+    await capture.flush();
+    if (admitted !== scope) {
+      assert.equal(events.length, 0);
+      continue;
+    }
+    const tool = events.find((event) => event.kind === 'tool.requested');
+    assert.ok(tool);
+    assert.ok(!JSON.stringify(tool).includes(secret));
+    assert.ok(
+      !JSON.stringify(events.filter((event) => event.kind.startsWith('tool.'))).includes(secret),
+    );
+    const requestId = randomUUID();
+    const before = events.length;
+    assert.deepEqual(
+      await capture.model(
+        'structured-draft',
+        'memory.curator',
+        { prompt: secret },
+        async (track) => {
+          track({
+            id: randomUUID(),
+            status: 'succeeded',
+            provider: 'synthetic',
+            model: 'synthetic',
+            costUsd: 0.002,
+            inputTokens: 9,
+          } as ProviderUsageEvent);
+          return { text: secret };
+        },
+        { privateOutput: true, requestId },
+      ),
+      { text: secret },
+    );
+    await capture.flush();
+    const curated = events.slice(before);
+    assert.ok(!JSON.stringify(curated).includes(secret));
+    const response = curated.find((event) => event.kind === 'model.response');
+    assert.ok(response);
+    assert.equal(response.correlation.model_request_id, requestId);
+    assert.equal(
+      (response.payload as { price?: { amount_usd?: number } }).price?.amount_usd,
+      0.002,
+    );
+  }
 });

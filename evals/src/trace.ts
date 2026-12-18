@@ -9,7 +9,18 @@ import { browserSessionId } from '../../src/providers/agent-browser/index.ts';
 import type { UsageDetails } from '../../src/shared/execution.ts';
 import { presentationSchema, presentationText } from '../../src/shared/presentation.ts';
 import { answerChoicesSchema, questionWithChoices } from '../../src/shared/answer-choices.ts';
-import { redactedInput } from './capture.ts';
+import {
+  assertComplete,
+  assertLedgerAgrees,
+  evidenceCost,
+  type LedgerRow,
+  pricedRequests,
+  evidenceRuns,
+  evidenceTools,
+  joinInstructions,
+  joinToolText,
+  modelFailures,
+} from './evidence.ts';
 import { sumBudgetCosts, validCost } from './spend.ts';
 
 export interface ToolCall {
@@ -63,7 +74,7 @@ export interface Run {
     startedAt?: number;
     finishedAt?: number;
   }>;
-  prompts?: Array<{ turnId: string; instruction: string }>;
+  prompts?: Array<{ turnId: string; sessionId: string; instruction: string }>;
   interactions: Interaction[];
   userMessages: Array<{ at: number; text: string }>;
   writes: Write[];
@@ -145,55 +156,19 @@ async function sessionEvents(sessionRoot: string) {
   return entries;
 }
 
-function capturedTools(stack: Stack) {
-  const tools: ToolCall[] = [];
-  const started = new Map<string, ToolCall>();
-  for (const { turnId, event } of stack.observations) {
-    if (event.type === 'model_usage' || !event.execution) continue;
-    const id = `${event.execution?.runId ?? turnId}:${event.id}`;
-    if (event.type === 'tool_start') {
-      if (started.has(id)) continue;
-      const call: ToolCall = {
-        id: event.id,
-        turnId,
-        sessionId: event.execution.sessionId,
-        runId: event.execution.runId,
-        parentRunId: event.execution.parentRunId,
-        browser: event.execution?.browserId && browserSessionId(event.execution.browserId),
-        name: event.name,
-        input: event.input,
-        output: '',
-        isError: false,
-        at: Date.parse(event.startedAt),
-        lead: '',
-      };
-      started.set(id, call);
-      tools.push(call);
-    } else if (event.type === 'tool_end') {
-      const call = started.get(id);
-      if (call) {
-        const output = event.output ?? event.error ?? '';
-        call.output =
-          output &&
-          typeof output === 'object' &&
-          'content' in output &&
-          Array.isArray(output.content)
-            ? output.content
-                .map((block: any) => (block.type === 'text' ? block.text : `[${block.type}]`))
-                .join('\n')
-            : typeof output === 'string'
-              ? output
-              : JSON.stringify(output);
-        call.isError = event.status !== 'succeeded';
-        call.finishedAt = Date.parse(event.finishedAt);
-      }
-    }
-  }
-  return tools;
+export async function recordedCalls(stack: Stack) {
+  await stack.flushEvidence();
+  assertComplete(stack.evidence);
+  const tools = evidenceTools(stack.evidence);
+  const text = joinToolText(tools, stack.graderInputs);
+  return {
+    tools: tools.map((tool) => ({ ...tool, ...text.get(tool.callId)! })),
+    prompts: joinInstructions(evidenceRuns(stack.evidence), stack.graderInputs),
+  };
 }
 
 export function handedReads(
-  prompts: Stack['prompts'],
+  prompts: NonNullable<Run['prompts']>,
   turns: Array<{ id: string; startedAt?: number }>,
 ): ToolCall[] {
   return prompts.flatMap(({ turnId, sessionId, instruction }) => {
@@ -297,6 +272,38 @@ export async function collectUsage(pool: Stack['pool']): Promise<Run['usage']> {
   };
 }
 
+async function checkedEvidence(stack: Stack) {
+  await stack.flushEvidence();
+  assertComplete(stack.evidence);
+  const { rows } = await stack.pool.query('SELECT id,run_id,cost_usd,details FROM model_usage');
+  assertLedgerAgrees(pricedRequests(stack.evidence), rows as LedgerRow[]);
+}
+
+export async function measuredUsage(stack: Stack): Promise<Run['usage']> {
+  await checkedEvidence(stack);
+  const evidence = evidenceCost(stack.evidence);
+  const { budgetCostUsd, ...detail } = await collectUsage(stack.pool);
+  return {
+    ...detail,
+    tokens: evidence.tokens,
+    modelCalls: evidence.calls,
+    costUsd: evidence.costUsd,
+    ...(evidence.costUsd === null && budgetCostUsd !== undefined ? { budgetCostUsd } : {}),
+  };
+}
+
+export async function measuredSpend(stack: Stack, since?: Date) {
+  await checkedEvidence(stack);
+  const evidence = evidenceCost(stack.evidence, since);
+  return {
+    cost: evidence.spentUsd,
+    calls: evidence.calls,
+    tokens: evidence.tokens,
+    compactions: evidence.compactions,
+    unpriced: evidence.unpriced,
+  };
+}
+
 export async function collect(options: {
   task: string;
   stack: Stack;
@@ -306,18 +313,32 @@ export async function collect(options: {
   seconds: number;
 }): Promise<Run> {
   const { stack, session, world } = options;
-  const tools = capturedTools(stack);
-  const calls = new Map<string, ToolCall>();
-  const matched = new Set<ToolCall>();
-  const prompts = [...stack.prompts];
-  const currentTurns = new Map<string, string | undefined>();
+  await stack.flushEvidence();
+  assertComplete(stack.evidence);
+  const evidence = evidenceTools(stack.evidence);
+  const text = joinToolText(evidence, stack.graderInputs);
+  const prompts = joinInstructions(evidenceRuns(stack.evidence), stack.graderInputs);
+  const tools: ToolCall[] = evidence.map((tool) => ({
+    id: tool.callId,
+    turnId: tool.run.turnId,
+    sessionId: tool.run.sessionId,
+    runId: tool.run.runId,
+    ...(tool.run.parentRunId ? { parentRunId: tool.run.parentRunId } : {}),
+    browser: browserSessionId(tool.run.parentRunId ? tool.run.runId : tool.run.sessionId),
+    name: tool.name,
+    input: text.get(tool.callId)!.input,
+    output: text.get(tool.callId)!.output,
+    isError: tool.isError,
+    at: tool.at,
+    ...(tool.finishedAt === undefined ? {} : { finishedAt: tool.finishedAt }),
+    lead: '',
+  }));
+  const calls = new Map(tools.map((call) => [call.id, call]));
   let turnsWithTools = 0;
   let acknowledged = 0;
   let waitingForFirst = false;
-  let foreground = false;
-  const modelErrors: string[] = [];
   let compactions = 0;
-  for (const { sessionId, entry } of await sessionEvents(stack.sessionRoot)) {
+  for (const { entry } of await sessionEvents(stack.sessionRoot)) {
     if (entry.type === 'compaction') compactions++;
     if (entry.type !== 'message') continue;
     const message = entry.message;
@@ -325,82 +346,29 @@ export async function collect(options: {
       const text = (Array.isArray(message.content) ? message.content : [])
         .map((block: any) => (block.type === 'text' ? block.text : ''))
         .join('');
-      foreground = /"mode":"conversation"/.test(text);
-      waitingForFirst = foreground;
-      const index = prompts.findIndex(
-        (prompt) => prompt.sessionId === sessionId && prompt.instruction === text,
-      );
-      currentTurns.set(sessionId, index < 0 ? undefined : prompts.splice(index, 1)[0].turnId);
+      waitingForFirst = /"mode":"conversation"/.test(text);
     }
-    if (message.role === 'assistant') {
-      if (waitingForFirst) {
-        waitingForFirst = false;
-        if ((message.content ?? []).some((block: any) => block.type === 'toolCall')) {
-          turnsWithTools++;
-          if (
-            (message.content ?? []).some((block: any) => block.type === 'text' && block.text.trim())
-          )
-            acknowledged++;
-        }
+    if (message.role !== 'assistant') continue;
+    const content: any[] = message.content ?? [];
+    if (waitingForFirst) {
+      waitingForFirst = false;
+      if (content.some((block) => block.type === 'toolCall')) {
+        turnsWithTools++;
+        if (content.some((block) => block.type === 'text' && block.text.trim())) acknowledged++;
       }
-      if (message.stopReason === 'error')
-        modelErrors.push(String(message.errorMessage ?? 'model error'));
-      const lead = (message.content ?? [])
-        .filter((block: any) => block.type === 'text')
-        .map((block: any) => block.text)
-        .join('')
-        .trim();
-      for (const block of message.content ?? []) {
-        if (block.type !== 'toolCall') continue;
-        const name =
-          block.name === 'nod_browser'
-            ? 'browser'
-            : block.name === 'nod_tool_search'
-              ? 'tool_search'
-              : block.name;
-        const id = `${sessionId}:${block.id}`;
-        const captured = tools.find(
-          (call) =>
-            !call.parentRunId &&
-            !matched.has(call) &&
-            call.sessionId === sessionId &&
-            call.name === name &&
-            JSON.stringify(call.input) === JSON.stringify(redactedInput(name, block.arguments)),
-        );
-        if (captured) {
-          captured.input = block.arguments;
-          captured.lead = lead;
-          matched.add(captured);
-          calls.set(id, captured);
-          continue;
-        }
-        const call: ToolCall = {
-          id: block.id,
-          turnId: currentTurns.get(sessionId),
-          sessionId,
-          browser: browserSessionId(sessionId),
-          name,
-          input: block.arguments,
-          output: '',
-          isError: false,
-          at: Date.parse(entry.timestamp),
-          lead,
-        };
-        calls.set(id, call);
-        tools.push(call);
-      }
-    } else if (message.role === 'toolResult') {
-      const call = calls.get(`${sessionId}:${message.toolCallId}`);
-      if (call) {
-        call.output = (message.content ?? [])
-          .map((block: any) => (block.type === 'text' ? block.text : `[${block.type}]`))
-          .join('\n');
-        call.isError = message.isError === true;
-        call.finishedAt = Date.parse(entry.timestamp);
-      }
+    }
+    const lead = content
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('')
+      .trim();
+    for (const block of content) {
+      const call = block.type === 'toolCall' ? calls.get(block.id) : undefined;
+      if (call && !call.parentRunId) call.lead = lead;
     }
   }
-  const usage = await collectUsage(stack.pool);
+  const modelErrors = modelFailures(stack.evidence);
+  const usage = await measuredUsage(stack);
   const messages = (
     await stack.pool.query(
       `SELECT m.role,m.text,m.turn_id,m.created_at,to_jsonb(m)->'presentation' AS presentation,to_jsonb(m)->'answer_choices' AS answer_choices,to_jsonb(m)->'attachments' AS attachments,
@@ -443,9 +411,9 @@ export async function collect(options: {
     startedAt: started_at ? new Date(started_at).getTime() : undefined,
     finishedAt: finished_at ? new Date(finished_at).getTime() : undefined,
   }));
-  requireBackgroundPrompts(turns, stack.prompts);
+  requireBackgroundPrompts(turns, prompts);
 
-  tools.push(...handedReads(stack.prompts, turns));
+  tools.push(...handedReads(prompts, turns));
   tools.sort((a, b) => a.at - b.at);
   const schedules = (
     await stack.pool.query(
@@ -549,7 +517,7 @@ export async function collect(options: {
     said: replies.join('\n\n'),
     tools,
     turns,
-    prompts: stack.prompts,
+    prompts,
     interactions: session.interactions,
     userMessages: session.userMessages,
     writes: world.apps?.writes ?? [],

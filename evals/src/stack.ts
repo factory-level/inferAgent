@@ -15,13 +15,21 @@ import { agentModels } from '../../src/shared/model-defaults.ts';
 import { ChannelSetupFailure } from '../../src/ports/channel-settings.ts';
 import { integrationDatabaseUrl } from '../../scripts/local-database.ts';
 import { accessCookie, accessKey } from '../../src/server/access.ts';
-import { createCapture, type Observation } from './capture.ts';
+import type { OperationalEvent } from '../../src/providers/infereval/index.ts';
+import { createGraderInputs, type GraderInputs } from './grader-inputs.ts';
 import { collectUsage, type Run } from './trace.ts';
 import { estimateAnthropicRequestUsd } from './spend.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repository = resolve(here, '../..');
 export const appSource = process.env.NOD_EVAL_SOURCE || repository;
+
+export function requireCaptureSource(source: string) {
+  if (!existsSync(join(source, 'src/providers/infereval/index.ts')))
+    throw new Error(
+      'This source predates InferEval capture; capture-derived metrics are unavailable.',
+    );
+}
 
 export async function loadWaitingTurnSql(source: string): Promise<(alias: string) => string> {
   const load = (path: string) =>
@@ -117,8 +125,9 @@ export interface Stack {
   waiting(alias: string): string;
   bossSchema: string;
   sessionRoot: string;
-  observations: Array<{ turnId: string; event: Observation }>;
-  prompts: Array<{ turnId: string; sessionId: string; instruction: string }>;
+  evidence: OperationalEvent[];
+  graderInputs: GraderInputs;
+  flushEvidence(): Promise<void>;
   exec(command: string, timeoutMs?: number): Promise<{ exitCode: number; output: string }>;
   resetConversation(): Promise<void>;
   event(summary: string, sources?: string[]): Promise<string>;
@@ -147,6 +156,7 @@ export async function startStack(options: {
   localFiles?: Record<string, string | Buffer>;
 }): Promise<Stack> {
   const { model, environment } = options;
+  requireCaptureSource(appSource);
   const typesafe = environment.TYPESAFE_API_KEY?.trim();
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const schema = `eval_${suffix}`;
@@ -354,6 +364,8 @@ export async function startStack(options: {
       waitingTurnSql,
       { createModelService },
       { createPiModelBackend },
+      { capturePolicy, createEvaluationCapture, memoryCollector },
+      { redactEvaluationPayload },
     ] = await Promise.all([
       load<typeof import('../../src/server/composition.ts')>('src/server/composition.ts'),
       load<typeof import('../../src/server/db.ts')>('src/server/db.ts'),
@@ -372,6 +384,12 @@ export async function startStack(options: {
       loadWaitingTurnSql(appSource),
       load<typeof import('../../src/server/models.ts')>('src/server/models.ts'),
       load<typeof import('../../src/providers/pi/models.ts')>('src/providers/pi/models.ts'),
+      load<typeof import('../../src/providers/infereval/index.ts')>(
+        'src/providers/infereval/index.ts',
+      ),
+      load<typeof import('../../src/server/evaluation-capture.ts')>(
+        'src/server/evaluation-capture.ts',
+      ),
     ]);
     databasePool = pool;
     const vaultKey = randomBytes(32);
@@ -431,14 +449,22 @@ export async function startStack(options: {
       dataRoot: join(directory, '.local'),
       container: browserContainer,
     });
-    const capture = createCapture(options.proactiveBaseline);
-    const { observations, prompts } = capture;
+    const grader = createGraderInputs(options.proactiveBaseline);
+    const evidenceScope = { tenantId: 'eval-tenant', spaceId: randomUUID() };
+    const recorded = memoryCollector({ revision: 'inferagent-eval', scope: evidenceScope });
+    const capture = createEvaluationCapture({
+      collector: recorded.collector,
+      policy: capturePolicy('filtered', 'inferagent-eval'),
+      scope: evidenceScope,
+      owner: 'local-development',
+      redact: redactEvaluationPayload,
+    });
     application = await createApplication(
       {
         observations: options.observations,
         models,
-        observe: capture.observe,
-        agent: capture.agent(
+        capture,
+        agent: grader.agent(
           createPiAgent({
             provider: model.provider,
             model: model.name,
@@ -574,8 +600,12 @@ export async function startStack(options: {
       pool,
       bossSchema,
       sessionRoot,
-      observations,
-      prompts,
+      evidence: recorded.events,
+      graderInputs: grader.inputs,
+      async flushEvidence() {
+        if (!(await capture.flush()))
+          throw new Error('Evaluation evidence did not finish writing.');
+      },
       async exec(command, timeoutMs = 120_000) {
         const result = await runProcess(
           'docker',

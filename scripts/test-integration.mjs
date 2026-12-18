@@ -86,6 +86,8 @@ if (process.argv.includes('--run')) {
     else await command('pnpm', ['run', 'build']);
     await command('docker', [
       'build',
+      '--secret',
+      'id=node_auth_token,env=NODE_AUTH_TOKEN',
       '--file',
       'scripts/Dockerfile.integration',
       '--tag',

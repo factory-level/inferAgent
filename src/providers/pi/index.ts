@@ -512,6 +512,12 @@ export function createPiAgent(options: {
       if (!access && !options.apiKey)
         throw new Error('Configure the selected model provider to enable the assistant.');
       let billing = (_provider: string, _model: string) => access?.method;
+      let requestRef: string | undefined;
+      const referenced = <T extends object>(usage: T) => {
+        const ref = requestRef;
+        requestRef = undefined;
+        return ref ? { ...usage, requestRef: ref } : usage;
+      };
       if (chain.some((item) => item.method === 'subscription')) {
         const observe = input.onEvent;
         input = {
@@ -721,7 +727,8 @@ export function createPiAgent(options: {
                 }),
               failed: (message) => {
                 const usage = observeUsage(message);
-                if (usage) input.onEvent({ ...usage, pricingSignature: usagePricing(message) });
+                if (usage)
+                  input.onEvent(referenced({ ...usage, pricingSignature: usagePricing(message) }));
               },
             })
           : undefined;
@@ -774,7 +781,7 @@ export function createPiAgent(options: {
                       }),
                 };
               },
-              { nested: id.includes('/') },
+              { nested: id.includes('/'), callId: id },
             );
             return { ...result, details: result.details ?? {} };
           },
@@ -821,7 +828,10 @@ export function createPiAgent(options: {
                 () =>
                   (
                     started ??
-                    tool.execute(args as Record<string, unknown>, { nested: id.includes('/') })
+                    tool.execute(args as Record<string, unknown>, {
+                      nested: id.includes('/'),
+                      callId: id,
+                    })
                   ).then((result) => ({ ...result, details: result.details ?? {} })),
                 signal,
                 id.includes('/'),
@@ -1079,7 +1089,7 @@ export function createPiAgent(options: {
                       signal,
                       id.includes('/'),
                     ),
-                  { nested: id.includes('/') },
+                  { nested: id.includes('/'), callId: id },
                 );
                 const usage = (result as { usage?: ModelUsage }).usage;
                 if (usage)
@@ -1270,7 +1280,7 @@ export function createPiAgent(options: {
           return;
         }
         const previous = earlier.length ? early.get(earlier.at(-1)!.id) : undefined;
-        const run = () => tool.execute(args, { nested: call.id.includes('/') });
+        const run = () => tool.execute(args, { nested: call.id.includes('/'), callId: call.id });
         const started = previous ? previous.then(run, run) : run();
         started.catch(() => undefined);
         early.set(call.id, started);
@@ -1296,6 +1306,7 @@ export function createPiAgent(options: {
             entry.type === 'message' && entry.message.role === 'assistant' ? [entry.message] : [],
           ),
       });
+      const toolArgs = new Map<string, unknown>();
       const unsubscribe = session.subscribe((event) => {
         if (event.type === 'compaction_start')
           compaction = { id: randomUUID(), started: performance.now(), requests: [] };
@@ -1359,7 +1370,35 @@ export function createPiAgent(options: {
           thinking = { index: -1, text: '', scanned: 0 };
           input.onEvent({ type: 'message_start' });
         }
-        if (event.type === 'turn_start') input.onEvent({ type: 'turn_start' });
+        if (event.type === 'turn_start') {
+          const asked = session.model ?? model;
+          requestRef = randomUUID();
+          input.onEvent({
+            type: 'turn_start',
+            requested: { provider: asked.provider, model: asked.id },
+            requestRef,
+          });
+        }
+        if (event.type === 'tool_execution_start') toolArgs.set(event.toolCallId, event.args);
+        if (event.type === 'tool_execution_end') {
+          const args = toolArgs.get(event.toolCallId);
+          toolArgs.delete(event.toolCallId);
+          input.onEvent({
+            type: 'tool_settled',
+            callId: event.toolCallId,
+            name: event.toolName,
+            input: args,
+            ...(event.isError
+              ? {
+                  error: (event.result?.content ?? [])
+                    .map((part: { type: string; text?: string }) =>
+                      part.type === 'text' ? part.text : '',
+                    )
+                    .join('\n'),
+                }
+              : {}),
+          });
+        }
         if (event.type === 'auto_retry_start')
           input.onEvent({
             type: 'retry',
@@ -1423,7 +1462,8 @@ export function createPiAgent(options: {
           )
             settings.applyOverrides({ retry: { enabled: false }, compaction: { enabled: false } });
           const usage = observeUsage(event.message);
-          if (usage) input.onEvent({ ...usage, pricingSignature: usagePricing(event.message) });
+          if (usage)
+            input.onEvent(referenced({ ...usage, pricingSignature: usagePricing(event.message) }));
           if (event.message.stopReason === 'error')
             input.onEvent({
               type: 'error',

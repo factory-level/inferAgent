@@ -55,6 +55,11 @@ import { connectedTools, mcpNamespaces, nodTools, normalizePresentationInput } f
 import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
+import type {
+  CaptureModelStep,
+  CaptureRun,
+  EvaluationCapture,
+} from '../ports/evaluation-capture.ts';
 import { delimit } from './untrusted.ts';
 
 const imageBytes = (5 * 1024 * 1024 * 3) / 4;
@@ -266,6 +271,37 @@ function withFolders(session: WorkspaceSession, path: string, folders: string[])
   };
 }
 
+function captureModel(run: CaptureRun | undefined, request: () => Record<string, unknown>) {
+  let step: CaptureModelStep | undefined;
+  let ref: string | undefined;
+  let first = true;
+  const close = () => {
+    step?.completed();
+    step = undefined;
+  };
+  return {
+    close,
+    observe(event: AgentEvent) {
+      if (!run?.recording) return;
+      if (event.type === 'turn_start') {
+        close();
+        step = run.model('agent-step', first ? request() : {}, event.requested, event.requestRef);
+        ref = event.requestRef;
+        first = false;
+      } else if (event.type === 'text_delta') step?.delta(event.text);
+      else if (event.type === 'model_usage') {
+        if (step && event.requestRef === ref) {
+          step.completed({ usage: event, finish_reason: event.status ?? 'succeeded' });
+          step = undefined;
+        } else run.billed('agent-step', {}, { ...event, id: event.requestRef ?? event.id });
+      } else if (event.type === 'error') {
+        step?.failed(Object.assign(new Error('model_failed'), event.failure ?? {}));
+        step = undefined;
+      }
+    },
+  };
+}
+
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   work.catch(() => {});
   return new Promise<T>((resolve, reject) => {
@@ -288,6 +324,7 @@ export function createAgentRuntime(dependencies: {
   redactError?(text: string): string;
   redactCommand?(text: string): string;
   observe?(turnId: string, event: RuntimeObservation): void;
+  capture?: EvaluationCapture;
   keepWarm?(threadId: string): Promise<boolean>;
   prepareMemory?(
     context: RuntimeContext,
@@ -394,6 +431,73 @@ export function createAgentRuntime(dependencies: {
     let requestRevision = 0;
     let taskStartRevision: number | undefined;
     const activeToolCalls = new Set<Promise<unknown>>();
+    const runs = new Map<string, CaptureRun>();
+    const guarded = new Set<string>();
+    const sealed = new Set<string>();
+    const billed = (run: CaptureRun | undefined, event: AgentEvent) => {
+      if (event.type !== 'provider_usage' || !dependencies.capture) return;
+      const { operation } = event.usage;
+      if (
+        operation === 'cache_warm' ||
+        ((operation === 'compaction' || operation === 'auxiliary') &&
+          (!run || sealed.has(run.runId)))
+      )
+        void dependencies.capture.billed(
+          `pi.${operation}`,
+          operation === 'compaction' ? 'structured-draft' : 'chat',
+          event.usage,
+        );
+      else if (operation === 'compaction' || operation === 'auxiliary')
+        run?.billed(
+          operation === 'compaction' ? 'structured-draft' : 'chat',
+          { task: `pi.${operation}` },
+          event.usage,
+        );
+    };
+    const settled = (run: CaptureRun | undefined, event: AgentEvent) => {
+      if (event.type !== 'tool_settled' || guarded.delete(event.callId) || !run?.recording) return;
+      run.tool.called(event.callId, event.name, event.input);
+      run.tool.error(event.callId, event.name, new Error(event.error ?? 'tool_not_run'));
+    };
+    let closeModel = () => {};
+    const openRun = (
+      entrypoint: string,
+      scope: ExecutionScope,
+      tools: AgentTool[],
+      parent?: unknown,
+    ) =>
+      (
+        dependencies.capture?.run({
+          entrypoint,
+          runId: scope.runId,
+          episodeId: sessionId,
+          native: {
+            thread_id: threadId,
+            session_id: sessionId,
+            turn_id: context.turnId,
+            ...(scope.parentRunId ? { parent_run_id: scope.parentRunId } : {}),
+            ...(context.channel ? { channel: context.channel } : {}),
+            ...(context.resumed ? { resumed: 'true' } : {}),
+            ...(context.background ? { background: 'true' } : {}),
+            ...(context.proactivity ? { proactive: 'true' } : {}),
+            ...(context.taskContext ? { task_id: context.taskContext.id } : {}),
+          },
+          ...(parent ? { parent } : {}),
+        }) ?? Promise.resolve(undefined)
+      )
+        .catch(() => undefined)
+        .then((run) => {
+          if (!run) return undefined;
+          runs.set(scope.runId, run);
+          run.catalog(
+            tools.map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              input_schema: tool.parameters,
+            })),
+          );
+          return run;
+        });
     const observe = (event: RuntimeObservation) => {
       if (signal.aborted && !(event.type === 'tool_end' && event.status === 'cancelled')) return;
       try {
@@ -635,53 +739,67 @@ export function createAgentRuntime(dependencies: {
       name: string,
       params: unknown,
       execute: () => Promise<unknown>,
-      { nested = false, execution: source = execution } = {},
+      {
+        nested = false,
+        execution: source = execution,
+        callId,
+      }: { nested?: boolean; execution?: ExecutionScope; callId?: string } = {},
     ): Promise<AgentToolResult> => {
       const label = name.replaceAll('_', ' ');
+      if (callId && !nested) guarded.add(callId);
+      const id = randomUUID();
+      const call = callId ?? id;
+      const run = runs.get(source.runId);
       const pending = (async () => {
-        await dependencies.checkAccess?.();
-        assertActive();
-        const revision = requestRevision;
-        if (context.proactivity) {
-          const safe =
-            name === 'read_source' ||
-            name === 'proactive_issue' ||
-            name === 'task' ||
-            (name === 'ask_user' && overBudget()) ||
-            (name === 'memory' &&
-              [
-                'memory_read',
-                'memory_find',
-                'history_search',
-                'notification_preferences_get',
-              ].includes(String((params as { action?: unknown })?.action)));
-          if (!safe)
-            throw new Error(
-              'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
-            );
-        }
-        if (
-          context.spendingLimitReached &&
-          !reportingTools.has(name) &&
-          !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
-        )
-          throw new Error(
-            `The owner's ${dollars(context.spendingLimitReached.monthlyUsd)} monthly spending limit is reached, so only changing spending limits and replying work now.`,
-          );
-        if (
-          overBudget() &&
-          !reportingTools.has(name) &&
-          !(
-            name === 'task' &&
-            reportingTaskActions.has(String((params as { action?: unknown }).action))
+        let revision: number;
+        try {
+          await dependencies.checkAccess?.();
+          assertActive();
+          revision = requestRevision;
+          if (context.proactivity) {
+            const safe =
+              name === 'read_source' ||
+              name === 'proactive_issue' ||
+              name === 'task' ||
+              (name === 'ask_user' && overBudget()) ||
+              (name === 'memory' &&
+                [
+                  'memory_read',
+                  'memory_find',
+                  'history_search',
+                  'notification_preferences_get',
+                ].includes(String((params as { action?: unknown })?.action)));
+            if (!safe)
+              throw new Error(
+                'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
+              );
+          }
+          if (
+            context.spendingLimitReached &&
+            !reportingTools.has(name) &&
+            !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
           )
-        ) {
-          if (source === execution) checkInBlocked = true;
-          throw new Error(
-            `This work has passed the ${dollars(context.checkIn!.budgetUsd)} check-in since the owner's last message.${checkInPlan >= 0.005 ? ' Some of it is ChatGPT plan usage counted at API prices, which costs the owner nothing extra; write {plan} where you state that part.' : ''} Do no more work now. Call ask_user to state the cost and what continuing would do, then ask whether to keep going. Write {spent} exactly where the question states what this work has used; inferAgent puts in the current amount when it asks. Follow the shared reporting rules for any result you include.`,
-          );
+            throw new Error(
+              `The owner's ${dollars(context.spendingLimitReached.monthlyUsd)} monthly spending limit is reached, so only changing spending limits and replying work now.`,
+            );
+          if (
+            overBudget() &&
+            !reportingTools.has(name) &&
+            !(
+              name === 'task' &&
+              reportingTaskActions.has(String((params as { action?: unknown }).action))
+            )
+          ) {
+            if (source === execution) checkInBlocked = true;
+            throw new Error(
+              `This work has passed the ${dollars(context.checkIn!.budgetUsd)} check-in since the owner's last message.${checkInPlan >= 0.005 ? ' Some of it is ChatGPT plan usage counted at API prices, which costs the owner nothing extra; write {plan} where you state that part.' : ''} Do no more work now. Call ask_user to state the cost and what continuing would do, then ask whether to keep going. Write {spent} exactly where the question states what this work has used; inferAgent puts in the current amount when it asks. Follow the shared reporting rules for any result you include.`,
+            );
+          }
+        } catch (error) {
+          run?.tool.called(call, name, params);
+          run?.tool.denied(call, name, error instanceof Error ? error.message : String(error));
+          throw error;
         }
-        const id = randomUUID();
         const started = performance.now();
         const eventLabel =
           (name === 'browser' || name === 'computer') &&
@@ -730,6 +848,7 @@ export function createAgentRuntime(dependencies: {
           input: params,
           startedAt: new Date().toISOString(),
         });
+        run?.tool.called(call, name, params);
         const catalogResult =
           name === 'manage_apps' && (params as { action?: unknown })?.action === 'discover';
         let result: AgentToolResult;
@@ -742,7 +861,9 @@ export function createAgentRuntime(dependencies: {
           const output = await untilAborted(
             nestedCalls.run(nested, async () => {
               await dependencies.checkAccess?.();
-              return execute();
+              return run && dependencies.capture
+                ? dependencies.capture.within(run, call, execute)
+                : execute();
             }),
             signal,
           );
@@ -825,6 +946,7 @@ export function createAgentRuntime(dependencies: {
               result = { ...result, content: [{ type: 'text', text: times }, ...result.content] };
           }
           end({ status: 'succeeded', output: fullOutput === undefined ? output : toolResult });
+          if (!notice) run?.tool.result(call, name, fullOutput === undefined ? output : toolResult);
         } catch (error) {
           if (!stopped)
             await context
@@ -850,6 +972,7 @@ export function createAgentRuntime(dependencies: {
                 ),
               );
           end({ status: signal.aborted ? 'cancelled' : 'failed', error: failure });
+          run?.tool.error(call, name, signal.aborted ? new DOMException('', 'AbortError') : error);
           if (
             !signal.aborted &&
             !stopped &&
@@ -1095,7 +1218,11 @@ export function createAgentRuntime(dependencies: {
                       }
                       return execute(params);
                     },
-                    { execution: turn.execution, nested: Boolean(options?.nested) },
+                    {
+                      execution: turn.execution,
+                      nested: Boolean(options?.nested),
+                      ...(options?.callId ? { callId: options.callId } : {}),
+                    },
                   );
                 return admitted
                   ? admissions.run(admitted.gate, run).finally(admitted.settle)
@@ -1269,6 +1396,32 @@ export function createAgentRuntime(dependencies: {
         childTimer.unref?.();
         await context.emit('agent_start', title, { execution: source });
         let child: AgentSession | undefined;
+        const childTools = bind({ ...shared, execution: source }, async () => {
+          browsed = true;
+        })
+          .filter((tool) => !parentTools.has(tool.name))
+          .map((tool) => ({
+            ...tool,
+            execute: async (
+              params: Record<string, unknown>,
+              options?: Parameters<AgentTool['execute']>[1],
+            ) => {
+              if (capped) return spent();
+              partialFresh = false;
+              draftFresh = false;
+              const result = await tool.execute(params, options);
+              recordFinding(tool.name, result);
+              return result;
+            },
+          }));
+        const delegation = dependencies.capture?.current();
+        const childRun = await openRun(
+          'agent.delegate',
+          source,
+          childTools,
+          delegation?.run.delegate(delegation.callId, { app: 'inferagent', runtime: 'pi' }),
+        );
+        const childModel = captureModel(childRun, () => ({ input: instruction }));
         try {
           child = await agent.open({
             ...source,
@@ -1281,21 +1434,7 @@ export function createAgentRuntime(dependencies: {
             systemPrompt: system,
             ownerContext: ownerContext(context),
             compactInstructions,
-            tools: bind({ ...shared, execution: source }, async () => {
-              browsed = true;
-            })
-              .filter((tool) => !parentTools.has(tool.name))
-              .map((tool) => ({
-                ...tool,
-                execute: async (params, options) => {
-                  if (capped) return spent();
-                  partialFresh = false;
-                  draftFresh = false;
-                  const result = await tool.execute(params, options);
-                  recordFinding(tool.name, result);
-                  return result;
-                },
-              })),
+            tools: childTools,
             workspace: { ...childWorkspace, path: childPath },
             timeZone: context.timeZone,
             runTool: async (name, params, run, options) => {
@@ -1313,6 +1452,9 @@ export function createAgentRuntime(dependencies: {
             },
             onEvent: (event) => {
               countUsage(event);
+              childModel.observe(event);
+              settled(childRun, event);
+              billed(childRun, event);
               if (event.type === 'message_start') {
                 draftText = '';
                 draftFresh = true;
@@ -1363,6 +1505,15 @@ export function createAgentRuntime(dependencies: {
           completed = true;
         } finally {
           clearTimeout(childTimer);
+          childModel.close();
+          childRun?.terminal(completed ? 'succeeded' : stopped ? 'cancelled' : 'failed');
+          childRun?.seal();
+          if (childRun) sealed.add(childRun.runId);
+          delegation?.run.delegated(
+            delegation.callId,
+            completed ? 'succeeded' : stopped ? 'cancelled' : 'failed',
+            childRun?.episodeId,
+          );
           if (child) children.delete(child);
           await Promise.resolve()
             .then(() => child?.dispose())
@@ -1483,6 +1634,10 @@ export function createAgentRuntime(dependencies: {
         return files.length ? { files, fallback } : undefined;
       };
       await context.emit('agent_start', 'Main agent', { execution });
+      const mainModel = captureModel(await openRun('thread.runTurn', execution, tools), () => ({
+        input: context.prompt,
+      }));
+      closeModel = mainModel.close;
       const opening = agent.open({
         ...execution,
         ...(context.model ? { model: context.model } : {}),
@@ -1571,6 +1726,9 @@ export function createAgentRuntime(dependencies: {
           }),
         onEvent: (event) => {
           countUsage(event);
+          mainModel.observe(event);
+          settled(runs.get(execution.runId), event);
+          billed(runs.get(execution.runId), event);
           if (
             finalDelivered &&
             ['message_start', 'text_delta', 'thinking', 'message_end', 'final'].includes(event.type)
@@ -1798,6 +1956,14 @@ export function createAgentRuntime(dependencies: {
           });
       } finally {
         await Promise.allSettled([...activeToolCalls]);
+        closeModel();
+        const main = runs.get(execution.runId);
+        if (signal.aborted) main?.cancelled('cancelled');
+        main?.terminal(signal.aborted ? 'cancelled' : !completed ? 'failed' : status, {
+          ...(waitingFor ? { waiting_for: waitingFor } : {}),
+        });
+        main?.seal();
+        if (main) sealed.add(main.runId);
         activeTurns.delete(context.turnId);
         if (!screened)
           await context

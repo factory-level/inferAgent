@@ -4,6 +4,8 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
+!.npmrc
+!scripts/install-dependencies.sh
 !patches/
 !patches/**
 !tsconfig.json

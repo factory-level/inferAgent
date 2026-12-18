@@ -26,6 +26,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  packages: read
 
 env:
   NOD_RELEASE_SOURCE: ${{ github.sha }}
@@ -173,6 +174,9 @@ jobs:
           node-version: '24.21.0'
           cache: pnpm
       - name: Install validation dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
         if: env.DOCKER_GHA_CACHE == ''
@@ -200,6 +204,7 @@ jobs:
           file: Dockerfile.browser
           cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
           cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/${{ matrix.docker_arch }}
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -267,6 +272,9 @@ jobs:
           path: ~/Library/Caches/electron
           key: desktop-electron-${{ matrix.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
       - name: Install and build without signing credentials
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
@@ -297,6 +305,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      packages: read
     env:
       NOD_DESKTOP_TARGET: ${{ matrix.platform }}
       NOD_SIGNING_MODE: ${{ vars.NOD_SIGNING_MODE || 'self-signed' }}
@@ -334,6 +343,9 @@ jobs:
           path: ~/Library/Caches/electron
           key: desktop-electron-${{ matrix.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
       - name: Install and build without signing credentials
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
@@ -476,6 +488,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/desktop-release.mjs reuse-windows-runtime
       - if: env.NOD_WINDOWS_RUNTIME_TAG == ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
         if: env.NOD_WINDOWS_RUNTIME_TAG == '' && env.DOCKER_GHA_CACHE == ''
@@ -505,6 +520,7 @@ jobs:
           file: Dockerfile.browser
           cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
           cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/amd64
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -558,7 +574,10 @@ jobs:
         with:
           go-version: '1.26.8'
           cache: false
-      - run: |
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
+        run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
           choco install nsis --yes --no-progress
@@ -592,6 +611,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
+      packages: read
     env:
       NOD_DESKTOP_VERSION: ${{ needs.plan.outputs.version }}
       NOD_RELEASE_BUILD: 'true'
@@ -610,7 +630,10 @@ jobs:
         with:
           go-version: '1.26.8'
           cache: false
-      - run: |
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
+        run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
           choco install nsis --yes --no-progress

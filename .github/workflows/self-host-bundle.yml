@@ -38,6 +38,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: self-host-bundle-${{ github.workflow }}-${{ github.ref }}-${{ inputs.draft_release && 'release' || 'build' }}
@@ -73,6 +74,9 @@ jobs:
           node-version: '24.21.0'
           cache: pnpm
       - name: Install packaging dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Check release integrity and refusal paths
         run: node --test --test-name-pattern='server (release|bundle)' desktop/test/runtime-assets.test.mjs
@@ -90,16 +94,22 @@ jobs:
       - name: Exercise a checkout with private file permissions
         run: chmod 600 package.json
       - name: Build the server image
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           docker buildx build --load --platform linux/${{ matrix.arch }}
           ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-server --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-server}
+          --secret id=node_auth_token,env=NODE_AUTH_TOKEN
           --file deployment/self-host/Dockerfile
           --tag nod-server:${{ github.sha }}
           --label org.opencontainers.image.revision=${{ github.sha }} .
       - name: Build the browser image
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           docker buildx build --load --platform linux/${{ matrix.arch }}
           ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser}
+          --secret id=node_auth_token,env=NODE_AUTH_TOKEN
           --file Dockerfile.browser
           --tag nod-browser:${{ github.sha }}
           --label org.opencontainers.image.revision=${{ github.sha }} .

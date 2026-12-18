@@ -19,6 +19,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.browser
+      secrets: [node_auth_token]
     container_name: nod-browser
     hostname: nod-browser
     init: true
@@ -86,6 +87,10 @@ services:
       interval: 2s
       timeout: 3s
       retries: 10
+secrets:
+  node_auth_token:
+    environment: NODE_AUTH_TOKEN
+
 volumes:
   postgres-data:
   workspace-tools:

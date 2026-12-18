@@ -47,6 +47,7 @@ on:
 permissions:
   contents: read
   actions: read
+  packages: read
 
 concurrency:
   group: evals-${{ github.ref }}
@@ -249,6 +250,9 @@ jobs:
           node-version: '24.21.0'
           cache: pnpm
       - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Set up the Docker layer cache
         if: env.DOCKER_GHA_CACHE == ''
@@ -262,9 +266,11 @@ jobs:
         if: env.DOCKER_GHA_CACHE != ''
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
       - name: Build the workspace and browser images
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-workspace --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-workspace} --load --file Dockerfile.workspace --tag "$NOD_EVAL_WORKSPACE_IMAGE" .
-          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
+          docker buildx build --secret id=node_auth_token,env=NODE_AUTH_TOKEN ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
       - name: Wait for PostgreSQL
         run: timeout 60 sh -c 'until docker exec evals-postgres pg_isready -h 127.0.0.1 -U nod -d nod_evals; do sleep 1; done'
       - name: Run shard
@@ -331,6 +337,9 @@ jobs:
           node-version: '24.21.0'
           cache: pnpm
       - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Download shard artifacts
         if: needs.plan.outputs.run == 'true'
@@ -367,9 +376,11 @@ jobs:
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
       - name: Build images for gate resampling
         if: needs.plan.outputs.run == 'true' && needs.plan.outputs.baseline_ref != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-workspace --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-workspace} --load --file Dockerfile.workspace --tag "$NOD_EVAL_WORKSPACE_IMAGE" .
-          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
+          docker buildx build --secret id=node_auth_token,env=NODE_AUTH_TOKEN ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --file Dockerfile.browser --target eval --tag "$NOD_EVAL_BROWSER_IMAGE" .
       - name: Merge shards and score
         id: merge
         env:

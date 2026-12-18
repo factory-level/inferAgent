@@ -93,6 +93,9 @@ importers:
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(@types/node@24.19.2)
+      '@inferlab/infereval-capture':
+        specifier: npm:@factory-level/infereval-capture@^0.1.0
+        version: '@factory-level/infereval-capture@0.1.0(zod@4.6.7)'
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.1
         version: 1.32.1(@cfworker/json-schema@4.1.6)(zod@4.6.7)
@@ -800,6 +803,11 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@factory-level/infereval-capture@0.1.0':
+    resolution: {integrity: sha512-68/lziNAXiy4WuX0cj41JJiVLeLzlRbGuwrmHyFy7SLlgPfm5lFtj4ujGC0jSFxKsFsclTVjy94l59d+3tqcQg==, tarball: https://npm.pkg.github.com/download/@factory-level/infereval-capture/0.1.0/1e753d00c0fe38f222ff2acb5a2260354db10d30}
+    peerDependencies:
+      zod: ^4.1.12
 
   '@fastify/accept-negotiator@2.1.2':
     resolution: {integrity: sha512-LV7MZqTwXTEt3GxBT6BU8ACztWnv++hSkMEsP3usIHiI0tA4F5EO4THhDCOr5J/ginM9DCnLCmZ6u3JLA9x8Iw==}
@@ -5524,6 +5532,10 @@ snapshots:
   '@exodus/bytes@1.16.0(@noble/hashes@2.4.0)':
     optionalDependencies:
       '@noble/hashes': 2.4.0
+
+  '@factory-level/infereval-capture@0.1.0(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
 
   '@fastify/accept-negotiator@2.1.2': {}
 

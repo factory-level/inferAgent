@@ -24,6 +24,11 @@ import { computerRequestArgs, isComputerAction } from './computer-use.ts';
 import { createErrorRedactor } from './redaction.ts';
 import type { CaptureAnalytics } from './analytics.ts';
 import type { TrustBasis } from './trust-basis.ts';
+import type {
+  CaptureDecision,
+  CaptureOrigin,
+  EvaluationCapture,
+} from '../ports/evaluation-capture.ts';
 import {
   ownerChatRevision,
   validateInstructionChange,
@@ -320,7 +325,35 @@ export async function createApprovals(
     input: ApprovalRepeat,
     signal?: AbortSignal,
   ) => Promise<'new' | 'same' | 'uncertain'>,
+  capture?: EvaluationCapture,
 ) {
+  type Captured = { id: string; thread_id: string; capture_origin: CaptureOrigin | null };
+  const approvalRun = (row: Captured, reason: string) =>
+    capture && row.capture_origin
+      ? capture
+          .run({
+            entrypoint: 'approval',
+            runId: row.capture_origin.runId,
+            episodeId: row.capture_origin.episodeId,
+            native: { thread_id: row.thread_id, session_id: row.capture_origin.episodeId },
+            resumed: reason,
+          })
+          .catch(() => undefined)
+      : Promise.resolve(undefined);
+  const captureAnswers = (client: PoolClient, rows: Captured[], decision: CaptureDecision) =>
+    afterCommit(client, () => {
+      for (const row of rows)
+        void approvalRun(row, 'approval').then((run) => {
+          run?.approval.answered(
+            row.capture_origin!.callId,
+            decision,
+            row.id,
+            decision === 'expired' ? 'system' : 'principal',
+          );
+          run?.terminal(decision);
+          run?.seal();
+        });
+    });
   const failureReason = (error: unknown) =>
     Array.from(
       toUSVString(
@@ -602,10 +635,11 @@ export async function createApprovals(
         ).rowCount
       ) {
         options.signal?.throwIfAborted();
-        await client.query("UPDATE approvals SET status='expired' WHERE id=$1 AND owner_id=$2", [
-          previous.id,
-          ownerId,
-        ]);
+        const expired = await client.query<Captured>(
+          "UPDATE approvals SET status='expired' WHERE id=$1 AND owner_id=$2 RETURNING id,thread_id,capture_origin",
+          [previous.id, ownerId],
+        );
+        captureAnswers(client, expired.rows, 'expired');
         afterCommit(client, () => changed('expired', action, current.source));
         previous = loose ? await previousAction() : undefined;
       }
@@ -797,21 +831,23 @@ export async function createApprovals(
           `UPDATE approvals a SET status='expired' FROM turns u
            WHERE u.id=a.turn_id AND u.owner_id=a.owner_id AND u.session_id=(SELECT session_id FROM turns WHERE id=$5)
              AND a.owner_id=$1 AND a.thread_id=$2 AND a.action=$3 AND a.args=$4::jsonb AND a.status='pending'
-           RETURNING a.id`,
+           RETURNING a.id,a.thread_id,a.capture_origin`,
           [ownerId, turn.threadId, action, snapshot, turn.turnId],
         );
+        captureAnswers(client, closed.rows, 'expired');
         for (const _ of closed.rows)
           afterCommit(client, () => changed('expired', action, inspected.source));
         return { cached: false as const, authorMessageId: inspected.authorMessageId };
       }
       const messageId = randomUUID();
+      const origin = capture?.current();
       await client.query(
         "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text) VALUES($1,$2,$3,$4,'assistant',$5)",
         [messageId, ownerId, turn.threadId, turn.turnId, question],
       );
       const approval = (
         await client.query(
-          "INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,status,source_message_id,confirmation_message_id,expected_revision,details,title,instruction_change,decline,card_question) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10::jsonb,$11,$12::jsonb,$13,$14) RETURNING *",
+          "INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,status,source_message_id,confirmation_message_id,expected_revision,details,title,instruction_change,decline,card_question,capture_origin) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10::jsonb,$11,$12::jsonb,$13,$14,$15::jsonb) RETURNING *",
           [
             randomUUID(),
             ownerId,
@@ -827,9 +863,19 @@ export async function createApprovals(
             instructionChange ? JSON.stringify(instructionChange) : null,
             decline ?? null,
             cardQuestion?.trim() || null,
+            origin?.run.recording
+              ? JSON.stringify({
+                  runId: origin.run.runId,
+                  episodeId: origin.run.episodeId,
+                  callId: origin.callId,
+                })
+              : null,
           ],
         )
       ).rows[0];
+      afterCommit(client, () =>
+        origin?.run.approval.requested(origin.callId, action, snapshot, approval.id),
+      );
       options.signal?.throwIfAborted();
       return { cached: false as const, approval, question, source: inspected.source };
     };
@@ -983,6 +1029,7 @@ export async function createApprovals(
       approved ? 'confirmed' : 'declined',
       turnId,
     ]);
+    captureAnswers(client, [approval], approved ? 'approved' : 'declined');
     afterCommit(client, () =>
       changed(approved ? 'approved' : 'declined', approval.action, approval.turn_source),
     );
@@ -1022,58 +1069,66 @@ export async function createApprovals(
       return { ...selected, refused };
     });
     if (!approval) return undefined;
+    const run = await approvalRun(approval, 'approval.execute');
+    const callId = approval.capture_origin?.callId as string | undefined;
     const outcome: {
       status: 'completed' | 'expired' | 'uncertain';
       result?: unknown;
       error?: unknown;
     } = approval.refused
       ? { status: 'expired', error: approval.refused.error }
-      : await execute(approval.action, approval.args, {
-          threadId: approval.thread_id,
-          turnId,
-          sourceMessageId: approval.source_message_id,
-          signal,
-          ...(approval.details ? { details: approval.details } : {}),
-          ...(approval.instruction_change
-            ? {
-                instructionChange: {
-                  ...approval.instruction_change,
-                  replaceInstruction:
-                    approval.action === 'NOD_schedule_create' ||
-                    (approval.action === 'NOD_schedule_update' &&
-                      typeof approval.instruction_change.changes.prompt === 'string'),
-                  evidence:
-                    approval.action === 'NOD_schedule_create' ||
-                    (approval.action === 'NOD_schedule_update' &&
-                      typeof approval.instruction_change.changes.prompt === 'string')
-                      ? {
-                          messages: [],
-                          approvals: [
-                            {
-                              id: approval.id,
-                              at: new Date().toISOString(),
-                              definition: approval.instruction_change.after,
-                            },
-                          ],
-                        }
-                      : {
-                          messages: [
-                            {
-                              id: null,
-                              approvalId: approval.id,
-                              at: new Date().toISOString(),
-                              text: '',
-                              fields: approval.instruction_change.changes,
-                            },
-                          ],
-                        },
-                },
-              }
-            : {}),
-          ...(approval.expected_revision === null
-            ? {}
-            : { expectedRevision: approval.expected_revision }),
-        })
+      : await (
+          run && callId && capture
+            ? (work: () => Promise<unknown>) => capture.within(run, callId, work)
+            : (work: () => Promise<unknown>) => work()
+        )(() =>
+          execute(approval.action, approval.args, {
+            threadId: approval.thread_id,
+            turnId,
+            sourceMessageId: approval.source_message_id,
+            signal,
+            ...(approval.details ? { details: approval.details } : {}),
+            ...(approval.instruction_change
+              ? {
+                  instructionChange: {
+                    ...approval.instruction_change,
+                    replaceInstruction:
+                      approval.action === 'NOD_schedule_create' ||
+                      (approval.action === 'NOD_schedule_update' &&
+                        typeof approval.instruction_change.changes.prompt === 'string'),
+                    evidence:
+                      approval.action === 'NOD_schedule_create' ||
+                      (approval.action === 'NOD_schedule_update' &&
+                        typeof approval.instruction_change.changes.prompt === 'string')
+                        ? {
+                            messages: [],
+                            approvals: [
+                              {
+                                id: approval.id,
+                                at: new Date().toISOString(),
+                                definition: approval.instruction_change.after,
+                              },
+                            ],
+                          }
+                        : {
+                            messages: [
+                              {
+                                id: null,
+                                approvalId: approval.id,
+                                at: new Date().toISOString(),
+                                text: '',
+                                fields: approval.instruction_change.changes,
+                              },
+                            ],
+                          },
+                  },
+                }
+              : {}),
+            ...(approval.expected_revision === null
+              ? {}
+              : { expectedRevision: approval.expected_revision }),
+          }),
+        )
           .then((result) => ({
             status: 'completed' as const,
             result: JSON.parse(JSON.stringify(result ?? null)),
@@ -1094,6 +1149,15 @@ export async function createApprovals(
           ownerId,
         ],
       );
+    if (run && callId) {
+      if (outcome.status === 'expired')
+        run.action.failed(callId, approval.id, approval.action, outcome.error);
+      else if (outcome.status === 'completed')
+        run.action.committed(callId, approval.id, approval.action, outcome.result);
+      else run.action.unknown(callId, approval.id, 'uncertain');
+      run.terminal(outcome.status);
+      run.seal();
+    }
     changed(
       outcome.status === 'completed' ? 'executed' : outcome.status,
       approval.action,
@@ -1166,10 +1230,11 @@ export async function createApprovals(
       'SELECT id FROM turns WHERE owner_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR NO KEY UPDATE NOWAIT',
       [ownerId, turnIds],
     );
-    await client.query(
-      "UPDATE approvals SET status='expired' WHERE owner_id=$1 AND id=ANY($2::uuid[])",
+    const expired = await client.query<Captured>(
+      "UPDATE approvals SET status='expired' WHERE owner_id=$1 AND id=ANY($2::uuid[]) RETURNING id,thread_id,capture_origin",
       [ownerId, approvalIds],
     );
+    captureAnswers(client, expired.rows, 'expired');
     if (messageIds.length)
       await client.query(
         'UPDATE messages SET hidden_at=now() WHERE owner_id=$1 AND id=ANY($2::uuid[])',
@@ -1245,13 +1310,14 @@ export async function createApprovals(
   }
 
   async function closeSessionQuestions(client: PoolClient, sessionId: string, turnId: string) {
-    const expired = await client.query<{ action: string; source: string }>(
+    const expired = await client.query<Captured & { action: string; source: string }>(
       `UPDATE approvals a SET status='expired' FROM turns u
        WHERE u.id=a.turn_id AND u.owner_id=a.owner_id AND a.owner_id=$1 AND a.status='pending'
          AND u.session_id=$2 AND u.id<>$3 AND u.status IN ('waiting','cancelled')
-       RETURNING a.action,u.source`,
+       RETURNING a.action,u.source,a.id,a.thread_id,a.capture_origin`,
       [ownerId, sessionId, turnId],
     );
+    captureAnswers(client, expired.rows, 'expired');
     await client.query(
       "UPDATE turns SET status='cancelled',finished_at=now() WHERE owner_id=$1 AND session_id=$2 AND id<>$3 AND status='waiting'",
       [ownerId, sessionId, turnId],

@@ -121,6 +121,13 @@ import { createModelService, endpointAddress, modelKeyCredential } from './model
 import { createIntegrationBrowser } from './integration-browser.ts';
 import { createIntegrationIdentityCheckpoint } from './integration-identity.ts';
 import { createPiAgent } from '../providers/pi/index.ts';
+import {
+  capturePolicy,
+  createEvaluationCapture,
+  spoolCollector,
+} from '../providers/infereval/index.ts';
+import type { EvaluationCapture } from '../ports/evaluation-capture.ts';
+import { redactEvaluationPayload } from './evaluation-capture.ts';
 import { createSkillLibrary } from '../providers/pi/skills.ts';
 import { createFeedbackActivity, parseFeedbackActivity } from '../shared/feedback-activity.ts';
 import { createFeedbackLog } from './feedback-log.ts';
@@ -170,6 +177,7 @@ import {
   dataRoot,
   desktopMode,
   developmentMode,
+  evaluationCapture,
   ownerId,
   publicOrigin,
 } from './config.ts';
@@ -251,6 +259,7 @@ import { cachedIcons, registerLinkOpened } from './link-previews.ts';
 import { appPages } from '../shared/app-links.ts';
 export interface ApplicationAdapters {
   gatekeeper?: GatekeeperTools;
+  capture?: EvaluationCapture;
   analytics?: ProductAnalytics;
   onboardingEmail?: OnboardingEmailDelivery;
   initialize?(): Promise<void>;
@@ -539,6 +548,22 @@ export function createDefaultAdapters(
   const integrations = createComposioProvider({ proxy: integrationProxy });
   return {
     gatekeeper: createInferosGatekeeper(env.INFEROS_GATEKEEPER),
+    ...(evaluationCapture
+      ? {
+          capture: createEvaluationCapture({
+            collector: spoolCollector({
+              directory: evaluationCapture.directory,
+              payload: evaluationCapture.mode,
+              revision: evaluationCapture.revision,
+              scope: evaluationCapture.scope,
+            }),
+            policy: capturePolicy(evaluationCapture.mode, evaluationCapture.revision),
+            scope: evaluationCapture.scope,
+            owner: ownerId,
+            redact: redactEvaluationPayload,
+          }),
+        }
+      : {}),
     ...(analyticsEnabled(env) ? { analytics: createPostHogAnalytics() } : {}),
     telemetry: createOtlpTelemetry(env.OTEL_EXPORTER_OTLP_ENDPOINT),
     initialize: async () => {
@@ -945,6 +970,7 @@ async function initializeApplication(
     analytics: captureAnalytics,
     telemetry: adapters.telemetry,
     pricingThresholds: () => adapters.models?.pricingThresholds() ?? [],
+    capture: adapters.capture,
   });
   await ledger.initialize();
   adapters.models?.setRequestBudget?.(ledger.reserve);
@@ -997,6 +1023,7 @@ async function initializeApplication(
     externalApps: options.externalApps ?? false,
     checkAccess: () => assertInferlabTurnAccess(app),
     agent: ledger.agent(adapters.agent),
+    capture: adapters.capture,
     withExecution: ledger.withExecution,
     prepareMemory: (context, execution, canContinue) =>
       ledger.withExecution(execution, () => memoryRecall.prepare(context, canContinue)),
@@ -1650,8 +1677,10 @@ async function initializeApplication(
       });
     return feedbackDrafts;
   };
-  const gatekeeperExecution = createGatekeeperExecution(adapters.gatekeeper, () =>
-    assertInferlabWorkAccess(app),
+  const gatekeeperExecution = createGatekeeperExecution(
+    adapters.gatekeeper,
+    () => assertInferlabWorkAccess(app),
+    adapters.capture,
   );
   const approvals = await createApprovals(
     async (action, args, provenance) => {
@@ -2076,6 +2105,7 @@ async function initializeApplication(
     captureAnalytics,
     createErrorRedactor(secrets),
     (input, signal) => ledger.forOwner(() => trust.classifyRepeatedAction(input, signal)),
+    adapters.capture,
   );
   retireScheduleConfirmations = approvals.retireScheduleConfirmations;
   const reactions = createAgentReactionService({
@@ -3855,6 +3885,7 @@ async function initializeApplication(
       finishWork,
       () => runtime.dispose(),
       () => ledger.flush(),
+      () => adapters.capture?.flush(),
       () => artifacts.close(),
       () => {
         const seconds = process.uptime();

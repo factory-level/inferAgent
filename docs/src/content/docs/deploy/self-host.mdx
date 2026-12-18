@@ -85,11 +85,14 @@ To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC
 
    This creates a private `.env` with a server token, a Vault encryption key, and a database password. It preserves an existing `.env` and never prints the secrets. Keep these secrets in `.env`; unset shell overrides before running setup or Compose.
 
-3. Build and start the stack.
+3. Build and start the stack. Building from source needs a GitHub token with the `read:packages` scope and access to the private factory-level package `@factory-level/infereval-capture`, so it's limited to members of the factory-level organization; everyone else uses a prebuilt bundle. Compose passes `NODE_AUTH_TOKEN` to the image builds as a build secret, which never stays in an image.
 
    ```sh title="Terminal"
+   export NODE_AUTH_TOKEN=$(gh auth token)
    docker compose up -d --build --wait
    ```
+
+   Without the token the build stops with `No package token was given`. A `401` or `403` from `npm.pkg.github.com` means the token lacks `read:packages` or access to the package.
 
    The first build downloads dependencies and browser tools. Later starts reuse the images. Keep the terminal open until the command completes.
 

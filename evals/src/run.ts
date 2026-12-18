@@ -12,7 +12,7 @@ import { ensureDatabase, evalImages } from './environment.ts';
 import { html, terminal } from './report.ts';
 import type { AttemptResult, RunManifest } from './results.ts';
 import { scenarios } from './scenarios/index.ts';
-import { loadEnvironment, parseModel, repository } from './stack.ts';
+import { loadEnvironment, parseModel, repository, requireCaptureSource } from './stack.ts';
 import { pruneAttempts, readAttempts, saveRun } from './store.ts';
 import { createSpend, mergeAttemptCosts } from './spend.ts';
 
@@ -416,6 +416,7 @@ export async function runSuite(options: RunOptions) {
   }
   const refSource = options.ref ? source : undefined;
   try {
+    requireCaptureSource(source);
     if (options.canary !== false && selected.some((item) => item.tier !== 'canary'))
       await checkHarness(model, judge, options.backgroundModel, effort, refSource);
     const digest = async (image: string) =>

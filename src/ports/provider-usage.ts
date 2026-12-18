@@ -5,6 +5,7 @@ export interface ProviderUsageEvent extends UsageDetails {
   cacheWrite1hTokens?: number;
   pricingSignature?: string;
   turnId?: string;
+  requestRef?: string;
 }
 
 export interface UsageTelemetry {

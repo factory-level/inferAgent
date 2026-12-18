@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { logFailure } from './failure-log.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FastifyInstance } from 'fastify';
@@ -30,6 +31,7 @@ import { formattingLocale, localeRegion, timeZoneRegion } from '../shared/date-l
 import type { UsageReport } from './usage-report.ts';
 import { afterCommit, transaction } from './transaction.ts';
 import { analyticsModel, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
+import type { EvaluationCapture } from '../ports/evaluation-capture.ts';
 import { analyticsMemoryOperation } from './analytics-events.ts';
 import { captureSettingChanges, type SettingActor } from './analytics-settings.ts';
 
@@ -289,13 +291,45 @@ export function createLedger({
   analytics,
   telemetry,
   pricingThresholds,
+  capture,
 }: {
   pool: Pool;
   ownerId: string;
   analytics?: CaptureAnalytics;
   telemetry?: UsageTelemetry;
   pricingThresholds?(): number[];
+  capture?: EvaluationCapture;
 }) {
+  const observed = <T>(
+    operation: 'classification' | 'structured-draft',
+    entrypoint: string,
+    request: Record<string, unknown>,
+    invoke: (track: (value: ProviderUsageEvent) => ProviderUsageEvent) => Promise<T>,
+    privateOutput = false,
+  ) => {
+    const requestId = randomUUID();
+    let stamped = false;
+    const stamp = (value: ProviderUsageEvent) => {
+      if (stamped) return value;
+      stamped = true;
+      return { ...value, requestRef: requestId };
+    };
+    return capture
+      ? capture.model(
+          operation,
+          entrypoint,
+          request,
+          (observe) =>
+            invoke((value) => {
+              const tracked = stamp(value);
+              observe(tracked);
+              return tracked;
+            }),
+          { privateOutput, requestId },
+        )
+      : invoke(stamp);
+  };
+  const privateTasks = new Set(['reflect', 'remember', 'recall', 'style', 'skill', 'brief']);
   const activeTurn = new AsyncLocalStorage<{ id: string; automatic: boolean }>();
   const pastLimit = new AsyncLocalStorage<true>();
   const ownerReply = new AsyncLocalStorage<true>();
@@ -612,31 +646,43 @@ export function createLedger({
             (!ownerReply.getStore() && (activeTurn.getStore()?.automatic ?? true)),
         };
         try {
-          return await base.curate(request, signal, (value) => {
-            const usage: ProviderUsageEvent = {
-              provider: value.provider ?? 'model',
-              category:
-                request.task === 'classify'
-                  ? 'task_classification'
-                  : request.task === 'vision' ||
-                      request.task === 'attention' ||
-                      request.task === 'check' ||
-                      request.task === 'activity'
-                    ? 'agent'
-                    : request.task === 'review' || request.task === 'access'
-                      ? 'review'
-                      : request.task === 'plan' || request.task === 'ideas'
-                        ? 'tasks'
-                        : 'memory',
-              operation: request.task,
-              status: 'succeeded',
-              durationMs: 0,
-              ...value,
-            };
-            record(usage);
-            activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage });
-            report?.(value);
-          });
+          return await observed(
+            request.task === 'classify' || request.task === 'review' || request.task === 'access'
+              ? 'classification'
+              : 'structured-draft',
+            `curator.${request.task}`,
+            privateTasks.has(request.task)
+              ? { task: request.task }
+              : { task: request.task, input: request.input },
+            (observe) =>
+              base.curate(request, signal, (value) => {
+                const usage: ProviderUsageEvent = {
+                  provider: value.provider ?? 'model',
+                  category:
+                    request.task === 'classify'
+                      ? 'task_classification'
+                      : request.task === 'vision' ||
+                          request.task === 'attention' ||
+                          request.task === 'check' ||
+                          request.task === 'activity'
+                        ? 'agent'
+                        : request.task === 'review' || request.task === 'access'
+                          ? 'review'
+                          : request.task === 'plan' || request.task === 'ideas'
+                            ? 'tasks'
+                            : 'memory',
+                  operation: request.task,
+                  status: 'succeeded',
+                  durationMs: 0,
+                  ...value,
+                };
+                const tracked = observe(usage);
+                record(tracked);
+                activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage: tracked });
+                report?.(value);
+              }),
+            privateTasks.has(request.task),
+          );
         } finally {
           await finishUsage();
         }
@@ -677,7 +723,17 @@ export function createLedger({
       async check(request, signal, report) {
         signal?.throwIfAborted();
         if (base.configured === false) return undefined;
-        return run((usage) => base.check(request, signal, usage), signal, report);
+        return run(
+          (usage) =>
+            observed(
+              'classification',
+              `decision.${request.question.name}`,
+              { question: request.question.name, input: request.input },
+              (observe) => base.check(request, signal, (value) => usage(observe(value))),
+            ),
+          signal,
+          report,
+        );
       },
     };
   }
@@ -719,6 +775,7 @@ export function createLedger({
   function speech(base: SpeechProvider): SpeechProvider {
     const report = (usage: ProviderUsageEvent, preprocessing = false) => {
       record(usage, preprocessing ? null : undefined);
+      void capture?.billed(`speech.${usage.operation}`, 'chat', usage);
       activeExecution.getStore()?.onEvent({ type: 'provider_usage', usage });
     };
     return {

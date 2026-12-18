@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'scheduled' || (github.ref == 'refs/heads/main' && github.sha || github.ref) }}
@@ -258,10 +259,12 @@ jobs:
         if: env.DOCKER_GHA_CACHE != ''
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
       - name: Build the browser, workspace and server images
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --platform linux/amd64 --file Dockerfile.browser --tag nod-ci-browser .
+          docker buildx build --secret id=node_auth_token,env=NODE_AUTH_TOKEN ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-browser --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-browser} --load --platform linux/amd64 --file Dockerfile.browser --tag nod-ci-browser .
           docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-workspace --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-workspace} --load --platform linux/amd64 --file Dockerfile.workspace --tag nod-ci-workspace .
-          docker buildx build ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-server --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-server} --load --platform linux/amd64 --file deployment/self-host/Dockerfile --tag nod-server:ci .
+          docker buildx build --secret id=node_auth_token,env=NODE_AUTH_TOKEN ${DOCKER_GHA_CACHE:+--cache-from type=gha,scope=$DOCKER_GHA_CACHE-server --cache-to type=gha,mode=max,scope=$DOCKER_GHA_CACHE-server} --load --platform linux/amd64 --file deployment/self-host/Dockerfile --tag nod-server:ci .
           docker tag nod-ci-browser nod-browser:ci
           docker tag nod-ci-workspace nod-workspace:ci
       - name: Check workspace egress and command recovery in the workspace image
