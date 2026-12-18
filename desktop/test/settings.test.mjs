@@ -10278,7 +10278,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
   assert.match(document.body.textContent, /inferAgent 0.5.1 is ready/);
   view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
-  assert.match(document.body.textContent, /Nod 0.5.2 is ready/);
+  assert.match(document.body.textContent, /inferAgent 0.5.2 is ready/);
   assert.equal(document.body.textContent.includes('failure has changed'), false);
   assert.equal(button('Restart to update').disabled, false);
   view.flushSync(() => button('Later').click());
