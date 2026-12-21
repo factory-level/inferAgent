@@ -5,6 +5,7 @@ services:
     build:
       context: ../..
       dockerfile: deployment/self-host/Dockerfile
+      secrets: [node_auth_token]
     image: nod-server:${NOD_IMAGE_TAG:-local}
     restart: unless-stopped
     init: true
@@ -89,6 +90,7 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile.browser
+      secrets: [node_auth_token]
     image: nod-browser:${NOD_IMAGE_TAG:-local}
     container_name: nod-browser-${COMPOSE_PROJECT_NAME:-nod-server}
     hostname: nod-browser
@@ -201,6 +203,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 6
+
+secrets:
+  node_auth_token:
+    environment: NODE_AUTH_TOKEN
 
 networks:
   backend:

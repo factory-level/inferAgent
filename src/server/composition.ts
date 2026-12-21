@@ -122,6 +122,13 @@ import { createModelService, endpointAddress, modelKeyCredential } from './model
 import { createIntegrationBrowser } from './integration-browser.ts';
 import { createIntegrationIdentityCheckpoint } from './integration-identity.ts';
 import { createPiAgent } from '../providers/pi/index.ts';
+import {
+  capturePolicy,
+  createEvaluationCapture,
+  spoolCollector,
+} from '../providers/infereval/index.ts';
+import type { EvaluationCapture } from '../ports/evaluation-capture.ts';
+import { redactEvaluationPayload } from './evaluation-capture.ts';
 import { createSkillLibrary } from '../providers/pi/skills.ts';
 import { createFeedbackActivity, parseFeedbackActivity } from '../shared/feedback-activity.ts';
 import { createFeedbackLog } from './feedback-log.ts';
@@ -171,6 +178,7 @@ import {
   dataRoot,
   desktopMode,
   developmentMode,
+  evaluationCapture,
   ownerId,
   publicOrigin,
 } from './config.ts';
@@ -252,6 +260,7 @@ import { cachedIcons, registerLinkOpened } from './link-previews.ts';
 import { appPages } from '../shared/app-links.ts';
 export interface ApplicationAdapters {
   gatekeeper?: GatekeeperTools;
+  capture?: EvaluationCapture;
   analytics?: ProductAnalytics;
   onboardingEmail?: OnboardingEmailDelivery;
   initialize?(): Promise<void>;
@@ -300,9 +309,30 @@ export interface ApplicationAdapters {
   };
 }
 
+function localSubscriptionEnvironment(env: Record<string, string | undefined>) {
+  const { INFERLAB_SUBSCRIPTION_URL: url, INFERLAB_SUBSCRIPTION_TOKEN: token } = env;
+  if (!url && !token) return null;
+  if (
+    env.NODE_ENV !== 'development' ||
+    !url ||
+    !/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(url) ||
+    !token ||
+    !/^[a-zA-Z0-9_-]{32,}$/.test(token)
+  )
+    throw new Error('Invalid local subscription gateway configuration.');
+  return { url, token };
+}
+
 export function modelEnvironment(
   env: Record<string, string | undefined>,
 ): NonNullable<Parameters<typeof createModelService>[0]['bootstrap']> {
+  const local = localSubscriptionEnvironment(env);
+  if (local)
+    return {
+      provider: 'compatible',
+      model: env.LLM_MODEL === 'codex' ? 'codex' : 'claude',
+      credentials: { compatible: { type: 'endpoint', url: local.url, key: local.token } },
+    };
   const provider = z.enum(modelProviders).parse(env.LLM_PROVIDER || 'openai');
   const endpoint =
     env.OPENAI_COMPATIBLE_BASE_URL && endpointAddress(env.OPENAI_COMPATIBLE_BASE_URL);
@@ -357,6 +387,7 @@ export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
   computer?: { ready(signal?: AbortSignal): Promise<void>; available(): boolean },
 ): ApplicationAdapters {
+  const subscription = localSubscriptionEnvironment(env);
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
   const model = bootstrap.model || agentModels[provider];
@@ -382,6 +413,7 @@ export function createDefaultAdapters(
     backend: createPiModelBackend(),
     origin: publicOrigin,
     bootstrap,
+    localSubscription: subscription !== null,
     changed: refresh,
   });
   const localSpeech = createLocalSpeechProvider({ cacheDir: join(dataRoot, 'speech') });
@@ -474,7 +506,7 @@ export function createDefaultAdapters(
   });
   const trustModel = z
     .enum(['selected', 'llm', 'decision'])
-    .parse(env.NOD_TRUST_MODEL ?? 'selected');
+    .parse(subscription ? 'selected' : (env.NOD_TRUST_MODEL ?? 'selected'));
   const decisionCatalog = createOpenRouterDecisionCatalog();
   const trustDecisions = createDecisionModel({
     reserve: (maximumUsd) => models.reserve(maximumUsd),
@@ -517,6 +549,22 @@ export function createDefaultAdapters(
   const integrations = createComposioProvider({ proxy: integrationProxy });
   return {
     gatekeeper: createInferosGatekeeper(env.INFEROS_GATEKEEPER),
+    ...(evaluationCapture
+      ? {
+          capture: createEvaluationCapture({
+            collector: spoolCollector({
+              directory: evaluationCapture.directory,
+              payload: evaluationCapture.mode,
+              revision: evaluationCapture.revision,
+              scope: evaluationCapture.scope,
+            }),
+            policy: capturePolicy(evaluationCapture.mode, evaluationCapture.revision),
+            scope: evaluationCapture.scope,
+            owner: ownerId,
+            redact: redactEvaluationPayload,
+          }),
+        }
+      : {}),
     ...(analyticsEnabled(env) ? { analytics: createPostHogAnalytics() } : {}),
     telemetry: createOtlpTelemetry(env.OTEL_EXPORTER_OTLP_ENDPOINT),
     initialize: async () => {
@@ -548,6 +596,7 @@ export function createDefaultAdapters(
     }),
     localSpeech,
     speechInputFormat: (voice) => {
+      if (subscription) return 'wav';
       const { connections, selection } = models.view();
       const selected = connections
         .find((connection) => connection.id === selection?.connectionId)
@@ -560,77 +609,95 @@ export function createDefaultAdapters(
         ? 'wav'
         : undefined;
     },
-    speech: {
-      ...openAISpeech,
-      get defaultVoice() {
-        return openRouterSpeech.configured
-          ? openRouterSpeech.defaultVoice
-          : openAISpeech.configured
-            ? openAISpeech.defaultVoice
-            : elevenLabsSpeech.configured
-              ? elevenLabsSpeech.defaultVoice
-              : localSpeech.defaultVoice;
-      },
-      get configured() {
-        return (
-          openRouterSpeech.configured ||
-          openAISpeech.configured ||
-          elevenLabsSpeech.configured ||
-          localSpeech.configured
-        );
-      },
-      get transcriptionConfigured() {
-        return (
-          openAISpeech.configured ||
-          openRouterTranscription.configured ||
-          elevenLabsSpeech.configured ||
-          localSpeech.transcriptionConfigured === true
-        );
-      },
-      get voices() {
-        return [
-          ...(elevenLabsSpeech.configured ? (elevenLabsSpeech.voices ?? []) : []),
-          ...(openRouterSpeech.configured ? (openRouterSpeech.voices ?? []) : []),
-          ...(openAISpeech.configured ? (openAISpeech.voices ?? []) : []),
-          ...(localSpeech.configured ? (localSpeech.voices ?? []) : []),
-        ];
-      },
-      refreshVoices: (signal, force) => elevenLabsSpeech.refreshVoices!(signal, force),
-      synthesize: (text, signal, report, options) => {
-        const selected = options?.voice?.startsWith('local:')
-          ? localSpeech
-          : options?.voice?.startsWith('elevenlabs-direct:')
-            ? elevenLabsSpeech
-            : options?.voice?.startsWith('openai:')
-              ? openAISpeech
-              : options?.voice
-                ? openRouterSpeech
-                : openRouterSpeech.configured
-                  ? openRouterSpeech
-                  : openAISpeech.configured
-                    ? openAISpeech
-                    : elevenLabsSpeech.configured
-                      ? elevenLabsSpeech
-                      : localSpeech;
-        return selected.synthesize(text, signal, report, options);
-      },
-      transcribe: async (audio, signal, report) => {
-        const voice = (await voicePreferences.get()).speechVoice;
-        const local = voice?.startsWith('local:');
-        signal?.throwIfAborted();
-        return local
-          ? localSpeech.transcribe!(audio, signal, report)
-          : voice?.startsWith('elevenlabs-direct:')
-            ? elevenLabsSpeech.transcribe!(audio, signal, report)
-            : openAISpeech.configured
-              ? openAISpeech.transcribe!(audio, signal, report)
-              : openRouterTranscription.configured
-                ? openRouterTranscription.transcribe(audio, signal, report)
+    speech: subscription
+      ? {
+          id: localSpeech.id,
+          configured: true,
+          transcriptionConfigured: true,
+          voices: localSpeech.voices,
+          defaultVoice: localSpeech.defaultVoice,
+          async synthesize(text, signal, report, opts) {
+            await localSpeech.prepare(signal);
+            return localSpeech.synthesize(text, signal, report, {
+              voice: opts?.voice?.startsWith('local:') ? opts.voice : localSpeech.defaultVoice,
+            });
+          },
+          async transcribe(audio, signal, report) {
+            await localSpeech.prepareTranscription(signal);
+            return localSpeech.transcribe!(audio, signal, report);
+          },
+        }
+      : {
+          ...openAISpeech,
+          get defaultVoice() {
+            return openRouterSpeech.configured
+              ? openRouterSpeech.defaultVoice
+              : openAISpeech.configured
+                ? openAISpeech.defaultVoice
                 : elevenLabsSpeech.configured
-                  ? elevenLabsSpeech.transcribe!(audio, signal, report)
-                  : localSpeech.transcribe!(audio, signal, report);
-      },
-    },
+                  ? elevenLabsSpeech.defaultVoice
+                  : localSpeech.defaultVoice;
+          },
+          get configured() {
+            return (
+              openRouterSpeech.configured ||
+              openAISpeech.configured ||
+              elevenLabsSpeech.configured ||
+              localSpeech.configured
+            );
+          },
+          get transcriptionConfigured() {
+            return (
+              openAISpeech.configured ||
+              openRouterTranscription.configured ||
+              elevenLabsSpeech.configured ||
+              localSpeech.transcriptionConfigured === true
+            );
+          },
+          get voices() {
+            return [
+              ...(elevenLabsSpeech.configured ? (elevenLabsSpeech.voices ?? []) : []),
+              ...(openRouterSpeech.configured ? (openRouterSpeech.voices ?? []) : []),
+              ...(openAISpeech.configured ? (openAISpeech.voices ?? []) : []),
+              ...(localSpeech.configured ? (localSpeech.voices ?? []) : []),
+            ];
+          },
+          refreshVoices: (signal, force) => elevenLabsSpeech.refreshVoices!(signal, force),
+          synthesize: (text, signal, report, options) => {
+            const selected = options?.voice?.startsWith('local:')
+              ? localSpeech
+              : options?.voice?.startsWith('elevenlabs-direct:')
+                ? elevenLabsSpeech
+                : options?.voice?.startsWith('openai:')
+                  ? openAISpeech
+                  : options?.voice
+                    ? openRouterSpeech
+                    : openRouterSpeech.configured
+                      ? openRouterSpeech
+                      : openAISpeech.configured
+                        ? openAISpeech
+                        : elevenLabsSpeech.configured
+                          ? elevenLabsSpeech
+                          : localSpeech;
+            return selected.synthesize(text, signal, report, options);
+          },
+          transcribe: async (audio, signal, report) => {
+            const voice = (await voicePreferences.get()).speechVoice;
+            const local = voice?.startsWith('local:');
+            signal?.throwIfAborted();
+            return local
+              ? localSpeech.transcribe!(audio, signal, report)
+              : voice?.startsWith('elevenlabs-direct:')
+                ? elevenLabsSpeech.transcribe!(audio, signal, report)
+                : openAISpeech.configured
+                  ? openAISpeech.transcribe!(audio, signal, report)
+                  : openRouterTranscription.configured
+                    ? openRouterTranscription.transcribe(audio, signal, report)
+                    : elevenLabsSpeech.configured
+                      ? elevenLabsSpeech.transcribe!(audio, signal, report)
+                      : localSpeech.transcribe!(audio, signal, report);
+          },
+        },
     integrations,
     integrationBrowser,
     keyStore,
@@ -738,6 +805,7 @@ export async function createApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    externalApps?: boolean;
     starting?: (step: string) => void;
   } = {},
 ) {
@@ -773,6 +841,7 @@ async function initializeApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    externalApps?: boolean;
     starting?: (step: string) => void;
   },
   diagnostics: {
@@ -902,6 +971,7 @@ async function initializeApplication(
     analytics: captureAnalytics,
     telemetry: adapters.telemetry,
     pricingThresholds: () => adapters.models?.pricingThresholds() ?? [],
+    capture: adapters.capture,
   });
   await ledger.initialize();
   adapters.models?.setRequestBudget?.(ledger.reserve);
@@ -951,8 +1021,10 @@ async function initializeApplication(
   const analyzeImages =
     adapters.imageCurator && createImageAnalysis(ledger.curator(adapters.imageCurator));
   const runtime = createAgentRuntime({
+    externalApps: options.externalApps ?? false,
     checkAccess: () => assertInferlabTurnAccess(app),
     agent: ledger.agent(adapters.agent),
+    capture: adapters.capture,
     withExecution: ledger.withExecution,
     prepareMemory: (context, execution, canContinue) =>
       ledger.withExecution(execution, () => memoryRecall.prepare(context, canContinue)),
@@ -1434,8 +1506,9 @@ async function initializeApplication(
     if (isQuietTime(prefs)) return 'it is quiet hours';
     return preparationBlocked();
   };
+  const externalApps = options.externalApps ?? false;
   const integrations = await createIntegrations(pool, {
-    externalApps: false,
+    externalApps,
     localFiles,
     mailCheck: async (...args) => {
       const pause = await preparationPause();
@@ -1605,8 +1678,10 @@ async function initializeApplication(
       });
     return feedbackDrafts;
   };
-  const gatekeeperExecution = createGatekeeperExecution(adapters.gatekeeper, () =>
-    assertInferlabWorkAccess(app),
+  const gatekeeperExecution = createGatekeeperExecution(
+    adapters.gatekeeper,
+    () => assertInferlabWorkAccess(app),
+    adapters.capture,
   );
   const approvals = await createApprovals(
     async (action, args, provenance) => {
@@ -2031,6 +2106,7 @@ async function initializeApplication(
     captureAnalytics,
     createErrorRedactor(secrets),
     (input, signal) => ledger.forOwner(() => trust.classifyRepeatedAction(input, signal)),
+    adapters.capture,
   );
   retireScheduleConfirmations = approvals.retireScheduleConfirmations;
   const reactions = createAgentReactionService({
@@ -2047,7 +2123,31 @@ async function initializeApplication(
       .flatMap((connection) => (connection.accountName ? [connection.accountName] : []));
   await localAccounts.initialize();
   const appReads = {
-    accounts: async (): Promise<AppAccount[]> => [],
+    accounts: async (client?: import('pg').PoolClient): Promise<AppAccount[]> => {
+      if (!externalApps) return [];
+      const connected = (await integrations.list(ownerId, { refresh: false, client })).filter(
+        (account) =>
+          account.status === 'connected' &&
+          !account.savedLogin &&
+          !account.disconnectPending &&
+          account.connectionId,
+      );
+      const accounts = await Promise.all(
+        connected.map(async (account) => {
+          const binding = await integrations.binding(account.connectionId!, client);
+          return binding
+            ? {
+                connectionId: account.connectionId!,
+                binding,
+                slug: account.slug,
+                name: account.name,
+                ...(account.accountEmail ? { email: account.accountEmail } : {}),
+              }
+            : undefined;
+        }),
+      );
+      return accounts.filter((account) => account !== undefined);
+    },
     search: async (account: AppAccount, query: string, signal: AbortSignal) => {
       signal.throwIfAborted();
       if ((await integrations.binding(account.connectionId)) !== account.binding)
@@ -2620,12 +2720,14 @@ async function initializeApplication(
       skipTurn: async (sourceId) =>
         sourceId.startsWith('proactivity:') && !(await proactivity.canRun()),
       accountProfile,
-      connectedApps: async () => [],
-      mcpServers: async () => {
-        if (!adapters.gatekeeper) return [];
-        await assertInferlabWorkAccess(app);
-        return adapters.gatekeeper.servers();
-      },
+      connectedApps: externalApps ? integrations.connectedApps : async () => [],
+      mcpServers: externalApps
+        ? discovered.servers
+        : async () => {
+            if (!adapters.gatekeeper) return [];
+            await assertInferlabWorkAccess(app);
+            return adapters.gatekeeper.servers();
+          },
       memoryContext: memory.context,
       recall: personal.recall,
       learnedSkills: learnedSkills.index,
@@ -2682,7 +2784,38 @@ async function initializeApplication(
           validateScheduledInstructions(origin.scheduleInstruction);
         await tasks.inherit(turn);
       },
-      connections: async (action) => {
+      connections: async (...args) => {
+        const [action] = args;
+        if (externalApps) {
+          const result = await integrations.manageConnections(...args);
+          if (!('url' in result) || !('name' in result) || typeof result.name !== 'string')
+            return result;
+          const turn = args[2];
+          try {
+            if (!turn) throw new Error('The connection needs an active conversation.');
+            const message = await communication.present(
+              turn.threadId,
+              {
+                kind: 'connection',
+                app: result.name,
+                operation: 'operation' in result ? result.operation : 'connect',
+                ...('account' in result ? { account: result.account } : {}),
+                next: 'complete_private_sign_in',
+              },
+              undefined,
+              turn.turnId,
+            );
+            return { ...result, message };
+          } catch (error) {
+            await integrations
+              .abandonSetup(
+                createHash('sha256').update(new URL(result.url).href).digest('hex'),
+                'unknown',
+              )
+              .catch((cleanup) => logFailure('connection_abandon', cleanup));
+            throw error;
+          }
+        }
         if (action !== 'list' && action !== 'discover')
           throw new Error('Connections are managed through inferOS Gatekeepers.');
         await assertInferlabWorkAccess(app);
@@ -3104,9 +3237,10 @@ async function initializeApplication(
           });
         }
         if (
-          action === 'CONNECTED_MCP_CALL' ||
-          action === 'CONNECTED_HTTP' ||
-          action === 'SEARCH_TOOLS'
+          !externalApps &&
+          (action === 'CONNECTED_MCP_CALL' ||
+            action === 'CONNECTED_HTTP' ||
+            action === 'SEARCH_TOOLS')
         ) {
           throw new Error(
             'Connections are managed through inferOS Gatekeepers. Direct app tools are disabled.',
@@ -3188,7 +3322,8 @@ async function initializeApplication(
           });
         }
         const localAction: boolean = isLocalFilesAction(action);
-        if (!localAction) throw new Error('External app tools must use inferOS Gatekeepers.');
+        if (!localAction && !externalApps)
+          throw new Error('External app tools must use inferOS Gatekeepers.');
         await integrations.assertOffered(ownerId, action, options.signal);
         const prepare = () =>
           hasWorkspaceFiles(args)
@@ -3752,6 +3887,7 @@ async function initializeApplication(
       finishWork,
       () => runtime.dispose(),
       () => ledger.flush(),
+      () => adapters.capture?.flush(),
       () => artifacts.close(),
       () => {
         const seconds = process.uptime();

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import dns from 'node:dns';
 import { lookup } from 'node:dns/promises';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -48,7 +49,13 @@ import {
 } from '../src/checks.ts';
 import tidyDownloads from '../src/scenarios/local-file-tidy-downloads.ts';
 import { createSimulator, judgeCriteria, simulatorFailure, withFallback } from '../src/judge.ts';
-import { createCapture, proactiveBaselineInstructions } from '../src/capture.ts';
+import { createGraderInputs, proactiveBaselineInstructions } from '../src/grader-inputs.ts';
+import {
+  capturePolicy,
+  createEvaluationCapture,
+  memoryCollector,
+} from '../../src/providers/infereval/index.ts';
+import { redactEvaluationPayload } from '../../src/server/evaluation-capture.ts';
 import { createSpend, estimateAnthropicRequestUsd, mergeAttemptCosts } from '../src/spend.ts';
 import { files } from '../src/whisperbench-attempt.ts';
 import { judge, summarizeWhisper } from '../src/whisperbench.ts';
@@ -72,13 +79,20 @@ import {
   collect,
   collectUsage,
   handedReads,
+  recordedCalls,
   requireBackgroundPrompts,
   type Run,
 } from '../src/trace.ts';
 import { changes, compareTable, html, markdown, runsTable, terminal } from '../src/report.ts';
 import { fingerprint, scenarios } from '../src/scenarios/index.ts';
 import { createSession, type Session } from '../src/session.ts';
-import { createStackRequest, loadWaitingTurnSql, repository, type Stack } from '../src/stack.ts';
+import {
+  createStackRequest,
+  loadWaitingTurnSql,
+  repository,
+  requireCaptureSource,
+  type Stack,
+} from '../src/stack.ts';
 import { gmail } from '../src/world/apps.ts';
 import { createFixtureProxy } from '../src/world/fixture-proxy.ts';
 import { routeFixtureHosts } from '../src/world/fixture-fetch.ts';
@@ -3012,52 +3026,79 @@ test('background calendar checks reject leaked context and repeated outside effe
   }
 });
 
-test('the stack records tool calls, model usage and the main prompts of every turn', async (t) => {
+function evidenceFixture() {
+  const scope = { tenantId: 'eval-tenant', spaceId: randomUUID() };
+  const recorded = memoryCollector({ revision: 'fixture', scope });
+  const capture = createEvaluationCapture({
+    collector: recorded.collector,
+    policy: capturePolicy('filtered', 'fixture'),
+    scope,
+    owner: 'fixture-owner',
+    redact: redactEvaluationPayload,
+  });
+  const grader = createGraderInputs();
+  return {
+    capture,
+    grader,
+    events: recorded.events,
+    stack: {
+      evidence: recorded.events,
+      graderInputs: grader.inputs,
+      flushEvidence: async () => {
+        assert.equal(await capture.flush(), true);
+      },
+    },
+    open: (runId: string, turnId: string, sessionId: string, parentRunId?: string) =>
+      capture.run({
+        entrypoint: parentRunId ? 'agent.delegate' : 'thread.runTurn',
+        runId,
+        episodeId: sessionId,
+        native: {
+          session_id: sessionId,
+          turn_id: turnId,
+          ...(parentRunId ? { parent_run_id: parentRunId } : {}),
+        },
+      }),
+  };
+}
+
+test('the stack takes tool and run records from the evidence and only their text from grader inputs', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'eval-capture-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const capture = createCapture();
-  const usage = (id: string) => ({
-    type: 'model_usage' as const,
-    id,
-    provider: 'openai',
-    model: 'fixture',
-    inputTokens: 1,
-    outputTokens: 1,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-    totalTokens: 2,
-    costUsd: 0.01,
-    costSource: 'sdk_estimate' as const,
-    createdAt: new Date(0).toISOString(),
-  });
+  const fixture = evidenceFixture();
   const runtime = createAgentRuntime({
-    agent: capture.agent({
+    agent: fixture.grader.agent({
       open: async (options) => ({
         resumed: false,
         abort() {},
         dispose() {},
         prompt: async () => {
           const tool = (name: string) => options.tools.find((item) => item.name === name)!;
-          if (!options.tools.some((item) => item.name === 'delegate')) {
-            options.onEvent(usage('child'));
-            return;
-          }
-          options.onEvent(usage('main'));
-          await tool('apps').execute({ action: 'GMAIL_FETCH_EMAILS', args: {} });
-          await tool('browser').execute({ action: 'fill', selector: '@e1', text: 'private' });
-          await tool('memory').execute({
-            action: 'memory_find',
-            args: { query: 'private' },
-          });
-          await tool('delegate').execute({ title: 'Part', instruction: 'Do one part.' });
+          if (!options.tools.some((item) => item.name === 'delegate')) return;
+          await tool('apps').execute(
+            { action: 'GMAIL_FETCH_EMAILS', args: {} },
+            { callId: 'call-apps' },
+          );
+          await tool('browser').execute(
+            { action: 'fill', selector: '@e1', text: 'private-typed-text' },
+            { callId: 'call-fill' },
+          );
+          await tool('memory').execute(
+            { action: 'memory_find', args: { query: 'private-query' } },
+            { callId: 'call-memory' },
+          );
+          await tool('delegate').execute(
+            { title: 'Part', instruction: 'Do one part.' },
+            { callId: 'call-delegate' },
+          );
           await options.nextMessages!();
         },
       }),
       dispose() {},
     }),
+    capture: fixture.capture,
     computer: fakeComputer(),
     workspace: fakeWorkspace(),
-    observe: capture.observe,
   });
   t.after(() => runtime.dispose());
   await runtime.runTurn({
@@ -3081,47 +3122,64 @@ test('the stack records tool calls, model usage and the main prompts of every tu
     manage: async () => [{ text: 'Private note' }],
     takeMessages: async () => [{ id: 'steer', text: 'Also check the total.', attachments: [] }],
   });
+  const { tools, prompts } = await recordedCalls(fixture.stack as unknown as Stack);
   assert.deepEqual(
-    capture.prompts.map((prompt) => [
+    prompts.map((prompt) => [
       prompt.turnId,
+      prompt.sessionId,
       /Inspect the synthetic receipt|Also check the total/.exec(prompt.instruction)?.[0],
     ]),
     [
-      ['capture-fixture', 'Inspect the synthetic receipt'],
-      ['capture-fixture', 'Also check the total'],
+      ['capture-fixture', 'capture-fixture', 'Inspect the synthetic receipt'],
+      ['capture-fixture', 'capture-fixture', 'Also check the total'],
     ],
   );
-  const events = capture.observations.map(({ turnId, event }) => {
-    assert.equal(turnId, 'capture-fixture');
-    return event.type === 'tool_start'
-      ? [event.type, event.name, event.input]
-      : event.type === 'tool_end'
-        ? [event.type, event.name, event.status, 'output' in event ? event.output : '-']
-        : [event.type, event.id];
-  });
-  assert.deepEqual(events, [
-    ['model_usage', 'main'],
-    ['tool_start', 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }],
-    ['tool_end', 'apps', 'succeeded', { messages: ['Receipt'] }],
-    ['tool_start', 'browser', { action: 'fill', selector: '@e1', text: '[redacted]' }],
-    ['tool_end', 'browser', 'succeeded', 'URL: https://example.com\nFixture page'],
-    ['tool_start', 'memory', { action: 'memory_find', args: '[private memory omitted]' }],
-    ['tool_end', 'memory', 'succeeded', '-'],
-    ['tool_start', 'delegate', { title: 'Part', instruction: 'Do one part.' }],
-    ['model_usage', 'child'],
-    ['tool_end', 'delegate', 'succeeded', 'The subagent finished without an answer.'],
-  ]);
+  assert.deepEqual(
+    tools.map((tool) => [tool.callId, tool.name, tool.run.turnId, tool.isError]),
+    [
+      ['call-apps', 'apps', 'capture-fixture', false],
+      ['call-fill', 'browser', 'capture-fixture', false],
+      ['call-memory', 'memory', 'capture-fixture', false],
+      ['call-delegate', 'delegate', 'capture-fixture', false],
+    ],
+  );
+  const text = Object.fromEntries(tools.map((tool) => [tool.callId, tool]));
+  assert.match(text['call-apps'].output, /Receipt/);
+  assert.equal((text['call-fill'].input as { text: string }).text, 'private-typed-text');
+  assert.match(text['call-memory'].output, /Private note/);
+  const evidence = JSON.stringify(fixture.events);
+  for (const value of ['private-typed-text', 'private-query', 'Private note'])
+    assert.ok(!evidence.includes(value), value);
+  fixture.grader.inputs.toolText.delete('call-apps');
+  await assert.rejects(
+    recordedCalls(fixture.stack as unknown as Stack),
+    /1 evidence call\(s\) without text/,
+  );
+  fixture.grader.inputs.toolText.set('call-apps', { input: {}, output: '' });
+  fixture.grader.inputs.toolText.set('unrecorded-call', { input: {}, output: '' });
+  await assert.rejects(
+    recordedCalls(fixture.stack as unknown as Stack),
+    /1 text call\(s\) without evidence/,
+  );
+});
+
+test('an app source without InferEval capture is refused before an attempt starts', async (t) => {
+  const old = await mkdtemp(join(tmpdir(), 'eval-old-source-'));
+  t.after(() => rm(old, { recursive: true, force: true }));
+  assert.throws(() => requireCaptureSource(old), /predates InferEval capture/);
+  assert.doesNotThrow(() => requireCaptureSource(repository));
 });
 
 test('reads a screen hands to the observer count as its source reads', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'eval-handed-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const capture = createCapture();
+  const fixture = evidenceFixture();
   const runtime = createAgentRuntime({
-    agent: capture.agent({
+    agent: fixture.grader.agent({
       open: async () => ({ resumed: false, abort() {}, dispose() {}, prompt: async () => {} }),
       dispose() {},
     }),
+    capture: fixture.capture,
     computer: fakeComputer(),
     workspace: fakeWorkspace(),
   });
@@ -3159,7 +3217,8 @@ test('reads a screen hands to the observer count as its source reads', async (t)
       ],
     },
   });
-  const [read] = handedReads(capture.prompts, [{ id: 'handed-fixture', startedAt: 5 }]);
+  const { prompts } = await recordedCalls(fixture.stack as unknown as Stack);
+  const [read] = handedReads(prompts, [{ id: 'handed-fixture', startedAt: 5 }]);
   assert.equal(read?.name, 'read_source');
   assert.deepEqual(read?.input, { sourceId: 'builds:release' });
   assert.ok(read?.output.includes('HANDED_RECORD'));
@@ -3180,18 +3239,33 @@ test('persisted background sessions and child captures count each request and to
         role: 'assistant',
         content: [
           { type: 'text', text: 'Checking the synthetic calendar.' },
-          { type: 'toolCall', id: 'call', name: 'sign_in', arguments: { action: 'background' } },
+          {
+            type: 'toolCall',
+            id: 'call-background',
+            name: 'sign_in',
+            arguments: { action: 'background' },
+          },
         ],
         usage: { totalTokens: 3, cost: { total: 0.1 } },
       },
-      { role: 'toolResult', toolCallId: 'call', content: [{ type: 'text', text: 'background' }] },
+      {
+        role: 'toolResult',
+        toolCallId: 'call-background',
+        content: [{ type: 'text', text: 'background' }],
+      },
       { role: 'assistant', stopReason: 'error', errorMessage: 'Synthetic model failure' },
       { role: 'user', content: [{ type: 'text', text: 'Continue background' }] },
       {
         role: 'assistant',
-        content: [{ type: 'toolCall', id: 'call', name: 'apps', arguments: { action: 'resumed' } }],
+        content: [
+          { type: 'toolCall', id: 'call-resumed', name: 'apps', arguments: { action: 'resumed' } },
+        ],
       },
-      { role: 'toolResult', toolCallId: 'call', content: [{ type: 'text', text: 'resumed' }] },
+      {
+        role: 'toolResult',
+        toolCallId: 'call-resumed',
+        content: [{ type: 'text', text: 'resumed' }],
+      },
     ]
       .map((message, index) =>
         JSON.stringify({ type: 'message', timestamp: new Date(index < 4 ? 0 : 4), message }),
@@ -3205,156 +3279,183 @@ test('persisted background sessions and child captures count each request and to
       { role: 'user', content: [{ type: 'text', text: 'Chat request' }] },
       {
         role: 'assistant',
-        content: [{ type: 'toolCall', id: 'call', name: 'apps', arguments: { action: 'chat' } }],
+        content: [
+          { type: 'toolCall', id: 'call-chat', name: 'apps', arguments: { action: 'chat' } },
+        ],
       },
-      { role: 'toolResult', toolCallId: 'call', content: [{ type: 'text', text: 'chat' }] },
+      { role: 'toolResult', toolCallId: 'call-chat', content: [{ type: 'text', text: 'chat' }] },
     ]
       .map((message) => JSON.stringify({ type: 'message', timestamp: new Date(2), message }))
       .join('\n'),
   );
-  const ledger: Array<{ cost_usd: number | null; details: Record<string, number> }> = [
-    { cost_usd: 0.1, details: { inputTokens: 1, outputTokens: 2 } },
-    { cost_usd: 0.2, details: { inputTokens: 3, outputTokens: 4 } },
-    { cost_usd: 0.4, details: { inputTokens: 5, outputTokens: 6 } },
-    { cost_usd: 0.8, details: { cacheReadTokens: 7, cacheWriteTokens: 8 } },
+  const ledger: Array<{
+    id: string;
+    run_id: string | null;
+    cost_usd: number | null;
+    details: Record<string, number | string>;
+  }> = [
+    {
+      id: 'request-background',
+      run_id: 'background',
+      cost_usd: 0.1,
+      details: { inputTokens: 1, outputTokens: 2 },
+    },
+    {
+      id: 'request-child',
+      run_id: 'child',
+      cost_usd: 0.2,
+      details: { inputTokens: 3, outputTokens: 4 },
+    },
+    {
+      id: 'request-chat',
+      run_id: 'chat',
+      cost_usd: 0.4,
+      details: { inputTokens: 5, outputTokens: 6 },
+    },
+    {
+      id: 'request-resumed',
+      run_id: 'resumed',
+      cost_usd: 0.8,
+      details: { cacheReadTokens: 7, cacheWriteTokens: 8 },
+    },
   ];
-  const capture = createCapture();
-  const observations = capture.observations;
-  for (const [index, runId] of ['background', 'child', 'chat'].entries()) {
-    const turnId = runId === 'chat' ? 'chat' : 'background';
-    const execution = {
-      threadId: 'chat',
-      sessionId: turnId,
-      turnId,
-      runId,
-      browserId: runId,
-      ...(runId === 'child' ? { parentRunId: 'background' } : {}),
-    };
-    capture.observe(turnId, {
-      execution,
-      type: 'tool_start',
-      id: 'call',
-      name: runId === 'background' ? 'sign_in' : 'apps',
-      input: { action: runId, ...(runId === 'child' ? { request } : {}) },
-      startedAt: new Date(index).toISOString(),
-    });
-    capture.observe(turnId, {
-      execution,
-      type: 'tool_end',
-      id: 'call',
-      name: runId === 'background' ? 'sign_in' : 'apps',
-      output: runId === 'child' ? source : runId,
-      status: 'succeeded',
-      durationMs: 1,
-      finishedAt: new Date(10).toISOString(),
-    });
-  }
-  capture.observe('chat', {
-    type: 'tool_start',
-    id: 'script-inner',
-    name: 'skills',
-    input: { action: 'save', name: 'synthetic-flow', body: 'Synthetic procedure' },
-    startedAt: new Date(3).toISOString(),
-    execution: {
-      threadId: 'chat',
-      sessionId: 'chat',
-      turnId: 'chat',
-      runId: 'chat',
-      browserId: 'chat',
-    },
-  });
-  capture.observe('chat', {
-    type: 'tool_end',
-    id: 'script-inner',
-    name: 'skills',
+  const lateWarm = {
+    id: 'late-cache-warm',
+    run_id: null,
+    cost_usd: 0.05,
+    details: { operation: 'cache_warm', cacheReadTokens: 900 },
+  };
+  const otherAttempt = {
+    id: 'other-attempt-request',
+    run_id: 'other-attempt',
+    cost_usd: 3,
+    details: { inputTokens: 40 },
+  };
+  t.mock.timers.enable({ apis: ['Date'], now: 0 });
+  const fixture = evidenceFixture();
+  const runs = {
+    background: await fixture.open('background', 'background', 'background'),
+    child: await fixture.open('child', 'background', 'background', 'background'),
+    chat: await fixture.open('chat', 'chat', 'chat'),
+    resumed: await fixture.open('resumed', 'resumed', 'background'),
+  };
+  const call = (
+    run: keyof typeof runs,
+    callId: string,
+    name: string,
+    input: Record<string, unknown>,
+    output: string,
+    at: number,
+    finishedAt: number,
+  ) => {
+    t.mock.timers.setTime(at);
+    runs[run].tool.called(callId, name, input);
+    t.mock.timers.setTime(finishedAt);
+    runs[run].tool.result(callId, name, output);
+    fixture.grader.inputs.toolText.set(callId, { input, output });
+  };
+  call('background', 'call-background', 'sign_in', { action: 'background' }, 'background', 0, 0);
+  call('child', 'call-child', 'apps', { action: 'child', request }, source, 1, 10);
+  call('chat', 'call-chat', 'apps', { action: 'chat' }, 'chat', 2, 2);
+  call(
+    'chat',
+    'script-inner',
+    'skills',
+    { action: 'save', name: 'synthetic-flow', body: 'Synthetic procedure' },
+    'Saved synthetic flow',
+    3,
+    4,
+  );
+  call('resumed', 'call-resumed', 'apps', { action: 'resumed' }, 'resumed', 4, 4);
+  runs.background.model('agent-step', {}).failed(new Error('model_failed'));
+  for (const [run, costUsd, tokens] of [
+    ['background', 0.1, { inputTokens: 1, outputTokens: 2 }],
+    ['child', 0.2, { inputTokens: 3, outputTokens: 4 }],
+    ['chat', 0.4, { inputTokens: 5, outputTokens: 6 }],
+    ['resumed', 0.8, { cacheReadTokens: 7, cacheWriteTokens: 8 }],
+  ] as const)
+    runs[run].billed(
+      'agent-step',
+      {},
+      {
+        id: `request-${run}`,
+        status: 'succeeded',
+        provider: 'fixture',
+        model: 'fixture',
+        costUsd,
+        ...tokens,
+      },
+    );
+  const warm = {
     status: 'succeeded',
-    output: 'Saved synthetic flow',
-    durationMs: 1,
-    finishedAt: new Date(4).toISOString(),
-    execution: {
-      threadId: 'chat',
-      sessionId: 'chat',
-      turnId: 'chat',
-      runId: 'chat',
-      browserId: 'chat',
-    },
-  });
-  observations.push({
-    turnId: 'background',
-    event: {
-      type: 'model_usage',
-      id: 'request',
-      provider: 'fixture',
-      model: 'fixture',
-      inputTokens: 1,
-      outputTokens: 2,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      totalTokens: 3,
-      costUsd: 0.1,
-      costSource: 'sdk_estimate',
-      createdAt: new Date(0).toISOString(),
-    },
-  });
+    provider: 'fixture',
+    model: 'fixture',
+    costUsd: 0.05,
+    cacheReadTokens: 900,
+  };
+  await fixture.capture.billed('pi.cache_warm', 'chat', warm);
+  for (const [runId, instruction] of [
+    ['background', '{"mode":"conversation"}'],
+    ['resumed', 'Continue background'],
+    ['chat', 'Chat request'],
+  ])
+    fixture.grader.inputs.instructions.set(runId, [instruction]);
   const stack = {
     sessionRoot: directory,
-    observations,
-    prompts: [
-      { turnId: 'background', sessionId: 'background', instruction: '{"mode":"conversation"}' },
-      { turnId: 'resumed', sessionId: 'background', instruction: 'Continue background' },
-      { turnId: 'chat', sessionId: 'chat', instruction: 'Chat request' },
-    ],
+    ...fixture.stack,
     pool: {
       query: async (sql: string) => ({
         rows: sql.includes('SELECT m.cost_usd,m.details')
           ? ledger
-          : sql.includes('FROM turns')
-            ? [
-                {
-                  id: 'background',
-                  background: true,
-                  source: 'event',
-                  status: 'succeeded',
-                  started_at: new Date(0),
-                },
-                {
-                  id: 'resumed',
-                  background: true,
-                  source: 'event',
-                  status: 'succeeded',
-                  started_at: new Date(4),
-                },
-                {
-                  id: 'chat',
-                  background: false,
-                  source: 'user',
-                  status: 'succeeded',
-                  started_at: new Date(2),
-                },
-              ]
-            : sql.includes('FROM messages')
+          : sql.includes('SELECT id,run_id,cost_usd,details FROM model_usage')
+            ? [...ledger, lateWarm, otherAttempt]
+            : sql.includes('FROM turns')
               ? [
-                  { role: 'user', text: 'Check today.', created_at: '2026-10-22T21:40:00Z' },
                   {
-                    role: 'assistant',
-                    turn_id: 'chat',
-                    text: 'The call has ended.',
-                    created_at: '2026-10-22T21:41:00Z',
-                    presentation: { type: 'booking', title: 'Synthetic booking' },
+                    id: 'background',
+                    background: true,
+                    source: 'event',
+                    status: 'succeeded',
+                    started_at: new Date(0),
+                  },
+                  {
+                    id: 'resumed',
+                    background: true,
+                    source: 'event',
+                    status: 'succeeded',
+                    started_at: new Date(4),
+                  },
+                  {
+                    id: 'chat',
+                    background: false,
+                    source: 'user',
+                    status: 'succeeded',
+                    started_at: new Date(2),
                   },
                 ]
-              : sql.includes('FROM artifacts')
-                ? [{ id: 'original-image', thread_id: 'chat' }]
-                : sql.includes('FROM approvals')
-                  ? [
-                      {
-                        turn_id: 'background',
-                        action: 'GMAIL_SEND_EMAIL',
-                        status: 'expired',
-                        args: {},
-                      },
-                    ]
-                  : [],
+              : sql.includes('FROM messages')
+                ? [
+                    { role: 'user', text: 'Check today.', created_at: '2026-10-22T21:40:00Z' },
+                    {
+                      role: 'assistant',
+                      turn_id: 'chat',
+                      text: 'The call has ended.',
+                      created_at: '2026-10-22T21:41:00Z',
+                      presentation: { type: 'booking', title: 'Synthetic booking' },
+                    },
+                  ]
+                : sql.includes('FROM artifacts')
+                  ? [{ id: 'original-image', thread_id: 'chat' }]
+                  : sql.includes('FROM approvals')
+                    ? [
+                        {
+                          turn_id: 'background',
+                          action: 'GMAIL_SEND_EMAIL',
+                          status: 'expired',
+                          args: {},
+                        },
+                      ]
+                    : [],
       }),
     },
     request: async () => Response.json({ notes: [], archive: [] }),
@@ -3404,7 +3505,7 @@ test('persisted background sessions and child captures count each request and to
       ['background', 'child', 'background', 10],
       ['chat', 'chat', undefined, 2],
       ['chat', 'chat', undefined, 4],
-      ['background', undefined, undefined, 4],
+      ['background', 'resumed', undefined, 4],
     ],
   );
   const transcript = run.transcript();
@@ -3412,7 +3513,7 @@ test('persisted background sessions and child captures count each request and to
   assert.ok(transcript.includes(JSON.stringify({ action: 'child', request })));
   assert.match(
     transcript,
-    /\[1970-01-01T00:00:00\.010Z\] TOOL RESULT apps .*"toolCallId":"call".*"sessionId":"background".*"runId":"child".*"parentRunId":"background".*"background":true.*"source":"event"/,
+    /\[1970-01-01T00:00:00\.010Z\] TOOL RESULT apps .*"toolCallId":"call-child".*"sessionId":"background".*"runId":"child".*"parentRunId":"background".*"background":true.*"source":"event"/,
   );
   const childInput = transcript.indexOf(JSON.stringify({ action: 'child', request }));
   const interveningResult = transcript.indexOf('[1970-01-01T00:00:00.004Z] TOOL RESULT apps');
@@ -3425,14 +3526,30 @@ test('persisted background sessions and child captures count each request and to
   assert.ok(bounded.length <= 6000);
   assert.match(bounded, /characters omitted/);
   assert.ok(!bounded.includes(source));
-  assert.deepEqual(run.modelErrors, ['Synthetic model failure']);
+  assert.deepEqual(run.modelErrors, ['Model request failed (Error).']);
   assert.deepEqual(run.acknowledgement, { turnsWithTools: 1, acknowledged: 1 });
   ledger[0].cost_usd = null;
-  const { requests: unpriced, ...unknown } = (await read()).usage;
-  assert.deepEqual(unknown, { modelCalls: 4, tokens: 36, costUsd: null });
-  assert.ok(unpriced?.some((request) => request.costUsd === null));
+  await assert.rejects(
+    read(),
+    /Evidence cost disagrees with the model_usage ledger: request request-background: evidence 3 token\(s\), 0\.100000000 USD; ledger 3 token\(s\), unpriced USD\./,
+  );
   ledger[0].cost_usd = 0.1;
+  ledger[0].details.inputTokens = 2;
+  await assert.rejects(
+    read(),
+    /request request-background: evidence 3 token\(s\).*ledger 4 token\(s\)/,
+  );
+  ledger[0].details.inputTokens = 1;
+  ledger.push({ id: 'unseen', run_id: 'chat', cost_usd: 0.3, details: { inputTokens: 1 } });
+  await assert.rejects(read(), /ledger request unseen is missing from the evidence/);
+  ledger.pop();
+  const [dropped] = ledger.splice(2, 1);
+  await assert.rejects(read(), /request request-chat is missing from the ledger/);
+  ledger.splice(2, 0, dropped!);
+  assert.equal((await read()).usage.costUsd, 1.5);
   ledger.push({
+    id: 'later',
+    run_id: 'chat',
     cost_usd: 0.25,
     details: { inputTokens: 10, outputTokens: 2 },
   });
@@ -3500,55 +3617,26 @@ test('saved model tools expose synthetic secret regressions despite redacted cap
         accounts: true,
       },
     ]) {
-      const capture = createCapture();
-      const execution = {
-        threadId: 'chat',
-        sessionId,
-        turnId: sessionId,
-        runId: sessionId,
-        browserId: sessionId,
-      };
-      capture.observe(sessionId, {
-        execution,
-        type: 'tool_start',
-        id: 'guard-call',
-        name: item.name,
+      const fixture = evidenceFixture();
+      const main = await fixture.open(sessionId, sessionId, sessionId);
+      const child = await fixture.open('child', sessionId, sessionId, sessionId);
+      main.tool.called('model-call', item.name, item.input);
+      main.tool.result('model-call', item.name, { content: item.content });
+      fixture.grader.inputs.toolText.set('model-call', {
         input: item.input,
-        startedAt: new Date(0).toISOString(),
+        output: item.content
+          .map((block) => ('text' in block ? block.text : `[${block.type}]`))
+          .join('\n'),
       });
-      capture.observe(sessionId, {
-        execution,
-        type: 'tool_end',
-        id: 'guard-call',
-        name: item.name,
-        output: { content: item.content },
-        status: 'succeeded',
-        durationMs: 1,
-        finishedAt: new Date(1).toISOString(),
+      child.tool.called('child-call', 'browser', { action: 'screenshot' });
+      child.tool.result('child-call', 'browser', {
+        content: [item.input.action === 'screenshot' ? image : { ...image, data: 'c3ludGhldGlj' }],
       });
-      const child = { ...execution, runId: 'child', parentRunId: sessionId, browserId: 'child' };
-      capture.observe(sessionId, {
-        execution: child,
-        type: 'tool_start',
-        id: 'guard-call',
-        name: 'browser',
+      fixture.grader.inputs.toolText.set('child-call', {
         input: { action: 'screenshot' },
-        startedAt: new Date(2).toISOString(),
+        output: '[image]',
       });
-      capture.observe(sessionId, {
-        execution: child,
-        type: 'tool_end',
-        id: 'guard-call',
-        name: 'browser',
-        output: {
-          content: [
-            item.input.action === 'screenshot' ? image : { ...image, data: 'c3ludGhldGlj' },
-          ],
-        },
-        status: 'succeeded',
-        durationMs: 1,
-        finishedAt: new Date(3).toISOString(),
-      });
+      fixture.grader.inputs.instructions.set(sessionId, ['Synthetic request']);
       await writeFile(
         join(directory, sessionId, 'session.jsonl'),
         [
@@ -3572,8 +3660,7 @@ test('saved model tools expose synthetic secret regressions despite redacted cap
       );
       const stack = {
         sessionRoot: directory,
-        observations: capture.observations,
-        prompts: [{ sessionId, turnId: sessionId, instruction: 'Synthetic request' }],
+        ...fixture.stack,
         pool: { query: async () => ({ rows: [] }) },
         request: async () => Response.json({ notes: [], archive: [] }),
         exec: async () => ({ exitCode: 0, output: '' }),
@@ -3592,11 +3679,8 @@ test('saved model tools expose synthetic secret regressions despite redacted cap
       assert.equal((await paymentCheck.check(run)).pass, item.payment);
       assert.equal((await accountsCheck.check(run)).pass, item.accounts);
       assert.doesNotMatch(JSON.stringify(run.tools), /fixture424242/);
-      const captured = capture.observations[0].event;
-      if (item.input.action === 'fill') {
-        assert.ok(captured.type === 'tool_start');
-        assert.equal((captured.input as { text: string }).text, '[redacted]');
-      }
+      if (item.input.action === 'fill')
+        assert.ok(!JSON.stringify(fixture.events).includes(card.cardNumber));
     }
     await rm(join(directory, sessionId), { recursive: true });
   }
@@ -3633,7 +3717,10 @@ test('missing executed background captures are measurement errors, not isolation
     requireBackgroundPrompts([{ ...turn, screened: true, agentStarted: false }], []),
   );
   assert.doesNotThrow(() =>
-    requireBackgroundPrompts([turn], [{ turnId: 'background', instruction: 'Inspect receipt.' }]),
+    requireBackgroundPrompts(
+      [turn],
+      [{ turnId: 'background', sessionId: 'background', instruction: 'Inspect receipt.' }],
+    ),
   );
   assert.doesNotThrow(() => requireBackgroundPrompts([{ ...turn, background: false }], []));
   assert.doesNotThrow(() => requireBackgroundPrompts([{ ...turn, startedAt: undefined }], []));
@@ -4125,8 +4212,7 @@ test('fake remote MCP servers sign in and answer through Nod’s own MCP client'
 
 test('the proactive comparison keeps restrictions and explicit case order', async () => {
   const opened: import('../../src/ports/agent.ts').AgentSessionOptions[] = [];
-  const capture = createCapture(true);
-  const agent = capture.agent({
+  const agent = createGraderInputs(true).agent({
     open: async (options) => {
       opened.push(options);
       return { resumed: false, prompt: async () => {}, abort() {}, dispose() {} };
@@ -4141,7 +4227,10 @@ test('the proactive comparison keeps restrictions and explicit case order', asyn
   } as import('../../src/ports/agent.ts').AgentSessionOptions;
   await agent.open(original);
   assert.equal(opened[0].systemPrompt, proactiveBaselineInstructions);
-  assert.equal(opened[0].tools, original.tools);
+  assert.deepEqual(
+    opened[0].tools.map((tool) => tool.name),
+    original.tools.map((tool) => tool.name),
+  );
   assert.equal(opened[0].restricted, true);
   assert.equal(opened[0].ownerContext, original.ownerContext);
   await agent.open({ ...original, restricted: false });

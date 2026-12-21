@@ -1001,6 +1001,7 @@ export function nodTools(
   skills?: SkillLibrary,
   documentation?: Documentation,
   flights?: FlightSearch,
+  externalApps = false,
 ): NodTool[] {
   const { context, computer, pause, confirm } = turn;
   const found = new Map<
@@ -1683,7 +1684,7 @@ export function nodTools(
       return confirm(result);
     }),
     bind(toolDefinitions.manage_apps, async (p) => {
-      if (p.action !== 'list' && p.action !== 'discover')
+      if (!externalApps && p.action !== 'list' && p.action !== 'discover')
         throw new Error('Connections are managed centrally through inferOS Gatekeepers.');
       if (!context.connections) throw new Error('Apps are unavailable.');
       const result = await context.connections(

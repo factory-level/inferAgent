@@ -6,15 +6,16 @@
   justify-content: center;
   gap: 8px;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--control-radius);
   font-size: var(--text-control);
   font-weight: 500;
   line-height: 1.4;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .button-default {
   min-height: var(--control-height);
-  padding: 8px 24px;
+  padding: 8px 16px;
 }
 .button-sm {
   min-height: var(--control-height-sm);
@@ -72,7 +73,8 @@
   background: var(--destructive-hover);
 }
 .button:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .button:focus-visible {
   outline: 2px solid var(--primary);
@@ -97,13 +99,14 @@
   transition: transform 160ms ease;
 }
 .switch[aria-checked='true'] {
-  background: var(--accent);
+  background: var(--primary);
 }
 .switch[aria-checked='true'] > span {
   transform: translateX(16px);
 }
 .switch:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
   .switch > span {

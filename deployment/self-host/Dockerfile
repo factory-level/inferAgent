@@ -2,9 +2,10 @@ FROM docker:29.8.2-cli@sha256:35cfcf893c20f2931f4909151b5407aaaeab711277de7ce8b8
 
 FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS build
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches
-RUN corepack enable && pnpm install --frozen-lockfile
+COPY scripts/install-dependencies.sh ./scripts/
+RUN --mount=type=secret,id=node_auth_token corepack enable && sh scripts/install-dependencies.sh
 COPY tsconfig.json vite.config.ts index.html ./
 COPY src ./src
 COPY public ./public

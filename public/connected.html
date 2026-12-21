@@ -4,6 +4,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="application-name" content="inferAgent" />
+    <meta name="theme-color" content="#f6f5fb" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script src="/theme-init.js"></script>
@@ -17,20 +19,22 @@
         font-display: swap;
       }
       :root {
-        background: #fafafa;
-        color: #191919;
-        --muted: #676767;
+        background: #f6f5fb;
+        color: #141223;
+        --muted: #5c5875;
         --surface: #fff;
-        --border: #e0e0e0;
-        --focus: #6d28d9;
+        --border: #e0dded;
+        --focus: #2563eb;
+        --on-primary: #fff;
       }
       :root[data-theme='dark'] {
-        background: #191919;
-        color: #fafafa;
-        --muted: #bfbfbf;
-        --surface: #242424;
-        --border: #353535;
-        --focus: #a78bfa;
+        background: #030208;
+        color: #eceaf6;
+        --muted: #9b98b5;
+        --surface: #161427;
+        --border: #2c2946;
+        --focus: #60a5fa;
+        --on-primary: #030208;
       }
       * {
         box-sizing: border-box;
@@ -53,6 +57,9 @@
       main {
         width: min(100%, 440px);
         padding: 28px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
         text-align: center;
       }
       .brand {
@@ -93,9 +100,9 @@
         gap: 8px;
         min-height: 44px;
         padding: 10px 20px;
-        border-radius: 999px;
-        background: #a78bfa;
-        color: #191919;
+        border-radius: 8px;
+        background: var(--focus);
+        color: var(--on-primary);
         font-size: 14px;
         font-weight: 500;
         text-decoration: none;
@@ -104,7 +111,7 @@
         cursor: pointer;
       }
       .return:hover {
-        background: #ffd0d9;
+        filter: brightness(0.95);
       }
       [hidden] {
         display: none !important;

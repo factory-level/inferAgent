@@ -19,9 +19,11 @@ Canonical integration instructions and evidence live in
 [InferOps](https://github.com/factory-level/inferops/blob/develop/docs/agent/architecture/inferagent-local.md).
 The local candidate now includes a bounded inferOS Gatekeeper adapter. The Apps catalogue is
 replaced by central connection management, with branded inferlab and inferCRM resources.
-Configure the server-only `INFEROS_GATEKEEPER` JSON with the inferOS `origin`, authenticated
-`token`, expected `userId`, `workspaceId` and bridge `gadgetId`. The integration launcher reads
-this from its private `.dev/inferagent/gatekeeper.json` (mode 0600). Never commit this file.
+Configure the server-only `INFEROS_GATEKEEPER` JSON with the inferOS `origin`, the bridge
+Gadget's `connectionKey`, expected `userId`, `workspaceId` and bridge `gadgetId`. The connection key
+is the owner's own grant to this Gadget, so signing out of inferOS does not end it. An older file
+holding a sign-in `token` instead still works until that sign-in ends. The integration launcher
+reads this from its private `.dev/inferagent/gatekeeper.json` (mode 0600). Never commit this file.
 
 The native Gadget source is `src/providers/inferos/gadget-source.ts`: bind `INFERLAB` and
 `INFERCRM` to explicitly selected native Gatekeepers. The adapter exposes discovery, calls and

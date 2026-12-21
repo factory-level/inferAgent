@@ -683,7 +683,7 @@ test('About accepts multiple choices and records only confirmed sharing', async 
   assert.equal(readStored('about-shared'), null);
 });
 
-test('Join sends fixed answers only with a matching confirmed share', async (t) => {
+test('Join continues without an email signup or sending any answers', async (t) => {
   const { JSDOM } = await import('jsdom');
   const { act, createElement } = await import('react');
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {
@@ -733,15 +733,14 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
     onboarding_jobs: ['research', 'other'],
   };
   const posted: unknown[] = [];
-  t.mock.method(globalThis, 'fetch', async (path: RequestInfo | URL, options?: RequestInit) => {
-    assert.equal(String(path), '/api/onboarding/updates-email');
-    assert.equal(options?.method, 'POST');
-    posted.push(JSON.parse(String(options?.body)));
+  t.mock.method(globalThis, 'fetch', async (path: RequestInfo | URL) => {
+    posted.push(String(path));
     return Response.json({ ok: true });
   });
   let completed = 0;
-  const render = (usageShared: boolean) =>
-    act(async () =>
+  for (const usageShared of [false, true]) {
+    writeStored('about-shared', fixed);
+    await act(async () =>
       root.render(
         createElement(Join, {
           ownerId: 'synthetic-owner',
@@ -753,40 +752,16 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
         }),
       ),
     );
-  await render(false);
-  assert.equal(dom.window.document.querySelector('#ob-join-email'), null);
-  await render(true);
-  const email = dom.window.document.querySelector<HTMLInputElement>('#ob-join-email');
-  const consent = dom.window.document.querySelector<HTMLInputElement>('.ob-join-consent input');
-  const next = dom.window.document.querySelector<HTMLButtonElement>('.ob-next');
-  assert.ok(email);
-  assert.ok(consent);
-  assert.ok(next);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(
-      email,
-      'owner@example.test',
+    assert.equal(dom.window.document.querySelector('#ob-join-email'), null);
+    assert.equal(dom.window.document.querySelector('.ob-join-consent input'), null);
+    const next = [...dom.window.document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Continue',
     );
-    email.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-  });
-  await act(async () => next.click());
-  assert.deepEqual(posted, []);
-  assert.equal(completed, 0);
-  await act(async () => consent.click());
-  await act(async () => next.click());
-  assert.deepEqual(posted[0], { email: 'owner@example.test', consent: true });
-  writeStored('about-shared', fixed);
-  await act(async () => next.click());
-  assert.deepEqual(posted[1], { email: 'owner@example.test', consent: true, profile: fixed });
-  assert.equal(JSON.stringify(posted).includes('Private synthetic'), false);
+    assert.ok(next);
+    await act(async () => next.click());
+  }
   assert.equal(completed, 2);
-  writeStored('about', { current: 'roles', profile });
-  await act(async () => next.click());
-  assert.deepEqual(posted[2], { email: 'owner@example.test', consent: true });
-  writeStored('about', { current: 'done', profile: { ...profile, jobs: ['email'] } });
-  await act(async () => next.click());
-  assert.deepEqual(posted[3], { email: 'owner@example.test', consent: true });
-  assert.equal(completed, 4);
+  assert.deepEqual(posted, []);
 });
 
 test('decision catalog filters native text decisions, expires and refuses failed lookups', async (t) => {
@@ -9928,5 +9903,33 @@ test('startup facts keep only structured bounded codes and do not call getters o
   assert.equal(
     startupErrorFacts({ code: 'synthetic-private-code', status: 600 }).httpStatus,
     undefined,
+  );
+});
+
+test('suite model routing excludes stored-provider bootstrap inputs and refuses nonlocal endpoints', async () => {
+  const { modelEnvironment } = await import('../src/server/composition.ts');
+  const env = {
+    NODE_ENV: 'development',
+    INFERLAB_SUBSCRIPTION_URL: 'http://127.0.0.1:12345/v1',
+    INFERLAB_SUBSCRIPTION_TOKEN: 'fixture-local-gateway-authorization',
+    OPENAI_API_KEY: 'fixture-hosted-provider',
+    ANTHROPIC_API_KEY: 'fixture-hosted-provider',
+    LLM_MODEL: 'codex',
+  };
+  assert.deepEqual(modelEnvironment(env), {
+    provider: 'compatible',
+    model: 'codex',
+    credentials: {
+      compatible: {
+        type: 'endpoint',
+        url: env.INFERLAB_SUBSCRIPTION_URL,
+        key: env.INFERLAB_SUBSCRIPTION_TOKEN,
+      },
+    },
+  });
+  assert.throws(() => modelEnvironment({ ...env, NODE_ENV: 'production' }), /local subscription/);
+  assert.throws(
+    () => modelEnvironment({ ...env, INFERLAB_SUBSCRIPTION_URL: 'https://example.test/v1' }),
+    /local subscription/,
   );
 });

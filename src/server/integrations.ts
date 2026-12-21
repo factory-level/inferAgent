@@ -2480,8 +2480,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     app.register(async (scope) => {
       scope.addHook('onRequest', async (request, reply) => {
         if (
-          (options.externalApps === false ||
-            (request.method !== 'GET' && request.method !== 'HEAD')) &&
+          options.externalApps === false &&
           new URL(request.url, 'http://localhost').pathname.startsWith('/api/apps')
         )
           return reply

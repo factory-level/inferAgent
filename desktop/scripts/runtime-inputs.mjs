@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const inputs = [
   '.dockerignore',
+  '.npmrc',
   'Dockerfile.workspace',
   'Dockerfile.browser',
   'pnpm-workspace.yaml',
@@ -22,6 +23,7 @@ const inputs = [
   'desktop/scripts/runtime-build-lock.json',
   'desktop/scripts/runtime-pack.mjs',
   'desktop/runtime/assets.mjs',
+  'scripts/install-dependencies.sh',
   'src/providers/container-browser/chromium.sh',
   'src/providers/container-browser/xvfb.sh',
   'src/providers/docker/install-rtk.sh',

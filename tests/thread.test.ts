@@ -58,6 +58,8 @@ import type { ProductAnalytics } from '../src/ports/analytics.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { suggestedTaskStatus } from '../src/web/lib/chat-messages.ts';
+import { conformanceCollector } from '@inferlab/infereval-capture/conformance';
+import { capturePolicy, createEvaluationCapture } from '../src/providers/infereval/index.ts';
 
 test(
   'one thread runs every turn in order on the same session and workspace',
@@ -3581,6 +3583,18 @@ test(
           let confirmedActions = 0;
           const confirmationText = 'Yes, preserve __init__ and <after>';
           const confirmationDisplayText = 'Yes, preserve \\_\\_init\\_\\_ and \\<after>';
+          const captureScope = { tenantId: 'synthetic-tenant', spaceId: randomUUID() };
+          const captured = conformanceCollector({
+            app: 'inferagent',
+            company_id: captureScope.tenantId,
+            space_id: captureScope.spaceId,
+          });
+          const approvalCapture = createEvaluationCapture({
+            collector: captured.collector,
+            policy: capturePolicy('filtered', 'synthetic-approval'),
+            scope: captureScope,
+            owner: ownerId,
+          });
           const analyticsApprovals = await createApprovals(
             async () => {
               confirmedActions++;
@@ -3589,6 +3603,10 @@ test(
             undefined,
             async (reply) => (reply === confirmationText ? true : undefined),
             async () => 'Confirm the synthetic action?',
+            undefined,
+            undefined,
+            undefined,
+            approvalCapture,
           );
           const confirmingMessages = thread.createUserMessageService({
             confirmAction: analyticsApprovals.chat,
@@ -3601,11 +3619,21 @@ test(
           let taskId: string | undefined;
           inspectObserver = async (context) => {
             if (context.prompt === 'Synthetic analytics approval') {
-              await analyticsApprovals.request(
-                { turnId: context.turnId, threadId: context.threadId },
-                'NOD_synthetic_action',
-                {},
+              const run = await approvalCapture.run({
+                entrypoint: 'thread.runTurn',
+                runId: context.turnId,
+                episodeId: context.sessionId,
+                native: { thread_id: context.threadId, session_id: context.sessionId },
+              });
+              await approvalCapture.within(run, 'synthetic-approval-call', () =>
+                analyticsApprovals.request(
+                  { turnId: context.turnId, threadId: context.threadId },
+                  'NOD_synthetic_action',
+                  {},
+                ),
               );
+              run.terminal('waiting_user');
+              run.seal();
               return { status: 'waiting_user', waitingFor: 'approval' };
             }
             if (context.background) return;
@@ -3693,6 +3721,38 @@ test(
           );
           await completed(confirmed.turnId, 'background', true, 'reply');
           assert.equal(confirmedActions, 1);
+          await approvalCapture.flush();
+          const approvalId = (
+            await db.pool.query<{ id: string }>('SELECT id FROM approvals WHERE turn_id=$1', [
+              waitingApproval,
+            ])
+          ).rows[0]!.id;
+          assert.deepEqual(
+            captured.events
+              .filter((event) =>
+                ['approval.requested', 'approval.decided', 'action.committed'].includes(event.kind),
+              )
+              .map((event) => [
+                event.kind,
+                event.run_id,
+                event.correlation.call_id,
+                event.correlation.action_id,
+              ]),
+            ['approval.requested', 'approval.decided', 'action.committed'].map((kind) => [
+              kind,
+              waitingApproval,
+              'synthetic-approval-call',
+              approvalId,
+            ]),
+          );
+          assert.deepEqual(
+            (
+              captured.events.find((event) => event.kind === 'approval.decided')?.payload as {
+                decided_by?: unknown;
+              }
+            )?.decided_by,
+            { kind: 'principal' },
+          );
           assert.deepEqual(
             (
               await db.pool.query('SELECT text,display_text FROM messages WHERE id=$1', [
@@ -9059,7 +9119,7 @@ test(
                 const until = new Date(Date.now() + 120_000);
                 sourceFailure = Object.assign(
                   new Error(
-                    `The connection service is rate limiting this install (installation_busy, HTTP 429), so Nod is not calling it until ${until.toISOString()}. Nod did not read this source. Do not retry this source now; it is checked again after that time.`,
+                    `The connection service is rate limiting this install (installation_busy, HTTP 429), so inferAgent is not calling it until ${until.toISOString()}. inferAgent did not read this source. Do not retry this source now; it is checked again after that time.`,
                   ),
                   { statusCode: 429, status: 429, notRun: true },
                 );
@@ -12955,7 +13015,7 @@ async function feedbackFixture(t: TestContext) {
 }
 
 test(
-  'pending feedback telemetry cannot cross a revoked consent period',
+  'feedback submissions are refused in the fork and never count as sent feedback',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
     const { createAnalytics } = await import('../src/server/analytics.ts');
@@ -12970,45 +13030,22 @@ test(
     analytics.setUsageData(owner, true);
     const f = await feedbackFixture(t);
     const { app } = await f.open(owner, undefined, analytics.forOwner(owner));
-    const entered = (() => {
-      let resolve!: () => void;
-      const promise = new Promise<void>((done) => {
-        resolve = done;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/feedback',
+        payload: f.submission(),
       });
-      return { promise, resolve };
-    })();
-    const release = (() => {
-      let resolve!: () => void;
-      const promise = new Promise<void>((done) => {
-        resolve = done;
-      });
-      return { promise, resolve };
-    })();
-    f.state.beforeDeliver = async () => {
-      entered.resolve();
-      await release.promise;
-    };
-    const pending = app
-      .inject({ method: 'POST', url: '/api/feedback', payload: f.submission() })
-      .then((value) => value);
-    await entered.promise;
-    analytics.setUsageData(owner, false);
-    analytics.setUsageData(owner, true);
-    release.resolve();
-    assert.equal((await pending).json().status, 'submitted');
+      assert.equal(response.statusCode, 403);
+      assert.match(response.json().error, /Upstream feedback is disabled/);
+    }
+    assert.equal(f.state.envelopes.length, 0);
     assert.deepEqual(captured, []);
-    f.state.beforeDeliver = undefined;
-    assert.equal(
-      (await app.inject({ method: 'POST', url: '/api/feedback', payload: f.submission() })).json()
-        .status,
-      'submitted',
-    );
-    assert.deepEqual(captured, ['feedback_sent']);
   },
 );
 
 test(
-  'bug report drafts send their stored summary once, after a rejected attempt, and only for their owner',
+  'bug report drafts stay with their owner and are never sent upstream',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
     const f = await feedbackFixture(t);
@@ -13032,285 +13069,117 @@ test(
       (await other.app.inject({ method: 'GET', url: `/api/feedback/drafts/${id}` })).statusCode,
       404,
     );
-    assert.equal((await other.app.inject(send)).statusCode, 404);
-    assert.equal(f.state.envelopes.length, 0);
-    f.state.receiptStatus = 'rejected';
-    assert.equal((await owner.app.inject(send)).json().status, 'rejected');
-    assert.equal(
-      (await owner.app.inject({ method: 'GET', url: `/api/feedback/drafts/${id}` })).json().receipt,
-      null,
-    );
-    assert.equal(
-      (await owner.app.inject({ method: 'GET', url: `/api/feedback/${id}` })).json().status,
-      'rejected',
-    );
-    f.state.receiptStatus = 'submitted';
-    assert.equal((await owner.app.inject(send)).json().status, 'submitted');
-    assert.equal((await owner.app.inject(send)).json().status, 'submitted');
-    assert.equal(f.state.envelopes.length, 2);
-    assert.equal(f.state.envelopes[1]!.submissionId, id);
-    assert.equal(f.state.envelopes[1]!.feedback, 'Synthetic draft summary.');
-    assert.equal(
-      (await owner.app.inject({ method: 'GET', url: `/api/feedback/drafts/${id}` })).json().receipt
-        .status,
-      'submitted',
-    );
-    const uncertain = randomUUID();
-    await f.pool.query(
-      'INSERT INTO feedback_drafts(id,owner_id,thread_id,summary) VALUES($1,$2,$3,$4)',
-      [uncertain, owner.ownerId, randomUUID(), 'Synthetic uncertain summary.'],
-    );
-    const resend = { ...send, url: `/api/feedback/drafts/${uncertain}/send` };
-    f.state.receiptStatus = 'unknown';
-    assert.equal((await owner.app.inject(resend)).json().status, 'unknown');
-    f.state.receiptStatus = 'submitted';
-    assert.equal((await owner.app.inject(resend)).json().status, 'unknown');
-    assert.equal(f.state.envelopes.length, 3);
-    const claimed = randomUUID();
-    await f.pool.query(
-      'INSERT INTO feedback_drafts(id,owner_id,thread_id,summary) VALUES($1,$2,$3,$4)',
-      [claimed, owner.ownerId, randomUUID(), 'Synthetic claimed summary.'],
-    );
-    assert.equal(
-      (await owner.app.inject({ method: 'GET', url: `/api/feedback/${claimed}` })).json().status,
-      'rejected',
-    );
-    assert.equal(
-      (await owner.app.inject({ ...send, url: `/api/feedback/drafts/${claimed}/send` })).json()
-        .status,
-      'submitted',
-    );
-    assert.equal(f.state.envelopes.length, 4);
-    await f.pool.query(
-      "UPDATE feedback_submissions SET created_at=now()-interval '10 minutes' WHERE owner_id=$1 AND id=$2",
-      [owner.ownerId, uncertain],
-    );
-    const held: Array<() => void> = [];
-    let arrived = () => {};
-    const holding = (count: number) =>
-      new Promise<void>((done) => {
-        arrived = () => held.length >= count && done();
-        arrived();
-      });
-    f.state.beforeDeliver = () =>
-      held.length < 3
-        ? new Promise<void>((done) => {
-            held.push(done);
-            arrived();
-          })
-        : Promise.resolve();
-    f.state.receiptStatus = 'rejected';
-    const check = () => owner.app.inject({ method: 'GET', url: `/api/feedback/${uncertain}` });
-    const early = check();
-    await holding(1);
-    const late = check();
-    await holding(2);
-    held[0]!();
-    assert.equal((await early).json().status, 'rejected');
-    const retry = owner.app.inject(resend);
-    await holding(3);
-    held[1]!();
-    assert.equal((await late).json().status, 'unknown');
-    f.state.receiptStatus = 'submitted';
-    assert.equal((await owner.app.inject(resend)).json().status, 'unknown');
-    assert.equal(f.state.envelopes.length, 5);
-    held[2]!();
-    assert.equal((await retry).json().status, 'submitted');
-    f.state.beforeDeliver = undefined;
-  },
-);
-
-test(
-  'feedback reports and their delivery status stay with their owner',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
-  async (t) => {
-    const f = await feedbackFixture(t);
-    const first = await f.open(randomUUID(), async (activity, errors, errorsAvailable) =>
-      JSON.stringify({ activity, errors, errorsAvailable }),
-    );
-    const second = await f.open();
-    const snapshot = (
-      await first.app.inject({
-        method: 'POST',
-        url: '/api/feedback/report',
-        payload: {
-          activity: [
-            {
-              source: 'runtime',
-              ageMs: 1245,
-              event: 'ui_error',
-              properties: {
-                area: 'chat',
-                action: 'send',
-                message: 'Unstructured private diagnostic canary',
-              },
-              account: 'Private account canary',
-            },
-            { source: 'app', ageMs: 0, event: 'Private event name', properties: { area: 'chat' } },
-          ],
-        },
-      })
-    ).json<{ id: string; content: string }>();
-    assert.deepEqual(JSON.parse(snapshot.content), {
-      activity: [
-        {
-          source: 'app',
-          ageMs: 1000,
-          event: 'ui_error',
-          properties: { area: 'chat', action: 'send' },
-        },
-      ],
-      errors: [],
-      errorsAvailable: false,
-    });
-    for (const payload of [
-      { errors: [] },
-      { errors: [], errorsAvailable: false },
-      { errors: [{ type: 'error', message: 'Synthetic client error', ageMs: 1000 }] },
-    ]) {
-      const response = await first.app.inject({
-        method: 'POST',
-        url: '/api/feedback/report',
-        payload,
-      });
-      assert.equal(response.statusCode, 200);
-      assert.deepEqual(JSON.parse(response.json().content), {
-        activity: [],
-        errors: payload.errors,
-        errorsAvailable: payload.errorsAvailable ?? true,
-      });
+    for (const app of [other.app, owner.app]) {
+      for (const status of ['submitted', 'rejected'] as const) {
+        f.state.receiptStatus = status;
+        assert.equal((await app.inject(send)).statusCode, 403);
+      }
     }
-    const input = f.submission({
-      reportId: snapshot.id,
-      appVersion: 'Private version canary',
-      appRelease: 'Private release canary',
-      platform: 'Private computer canary',
-    });
-    const crossOwner = await second.app.inject({
-      method: 'POST',
-      url: '/api/feedback',
-      payload: input,
-    });
-    assert.equal(crossOwner.statusCode, 410);
     assert.equal(f.state.envelopes.length, 0);
-    const sent = await first.app.inject({ method: 'POST', url: '/api/feedback', payload: input });
-    assert.equal(sent.statusCode, 200);
-    assert.equal(f.state.envelopes.length, 1);
-    const delivered = f.state.envelopes[0];
-    assert.equal(Buffer.from(delivered.report!.data, 'base64').toString(), snapshot.content);
-    assert.equal(delivered.appVersion, null);
-    assert.equal(delivered.appRelease, null);
-    assert.equal(delivered.platform, null);
-    assert.doesNotMatch(JSON.stringify(delivered), /canary/);
-    const withoutReport = await first.app.inject({
-      method: 'POST',
-      url: '/api/feedback',
-      payload: f.submission(),
-    });
-    assert.equal(withoutReport.statusCode, 200);
-    assert.equal(f.state.envelopes[1].report, undefined);
-    const foreignStatus = await second.app.inject({ url: `/api/feedback/${input.submissionId}` });
-    assert.equal(foreignStatus.json().status, 'rejected');
-    assert.equal(f.state.statusRequests.length, 0);
-    const foreign = (
-      await f.pool.query('SELECT * FROM feedback_submissions WHERE owner_id=$1', [second.ownerId])
-    ).rows;
-    assert.ok(!JSON.stringify(foreign).includes(input.feedback));
-    assert.ok(!JSON.stringify(foreign).includes(snapshot.content));
-  },
-);
-
-test(
-  'feedback status recovers a lost receipt without resubmitting',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
-  async (t) => {
-    const f = await feedbackFixture(t);
-    const { app, ownerId } = await f.open();
-    const input = f.submission();
-    f.state.beforeDeliver = async () => {
-      throw new Error('Synthetic receipt lost after dispatch');
-    };
-
-    const first = await app.inject({ method: 'POST', url: '/api/feedback', payload: input });
-    assert.deepEqual(first.json<FeedbackReceipt>(), {
-      submissionId: input.submissionId,
-      status: 'unknown',
-    });
-    assert.equal(f.state.envelopes.length, 1);
-    f.state.beforeDeliver = undefined;
-
-    const waiting = await app.inject({ url: `/api/feedback/${input.submissionId}` });
-    assert.equal(waiting.json<FeedbackReceipt>().status, 'unknown');
-    assert.equal(f.state.statusRequests.length, 0);
+    const draft = (
+      await owner.app.inject({ method: 'GET', url: `/api/feedback/drafts/${id}` })
+    ).json();
+    assert.equal(draft.summary, 'Synthetic draft summary.');
+    assert.equal(draft.receipt, null);
     assert.equal(
-      (
-        await app.inject({ method: 'POST', url: '/api/feedback', payload: input })
-      ).json<FeedbackReceipt>().status,
-      'unknown',
+      (await f.pool.query('SELECT count(*) FROM feedback_submissions')).rows[0].count,
+      '0',
     );
-    assert.equal(f.state.envelopes.length, 1);
-
-    await f.pool.query(
-      "UPDATE feedback_submissions SET created_at=now()-interval '6 minutes' WHERE owner_id=$1 AND id=$2",
-      [ownerId, input.submissionId],
-    );
-    const recovered = await app.inject({ url: `/api/feedback/${input.submissionId}` });
-    assert.equal(recovered.json<FeedbackReceipt>().status, 'submitted');
-    assert.equal(f.state.statusRequests.length, 1);
-    assert.equal(f.state.statusRequests[0].submissionId, input.submissionId);
-    assert.equal(f.state.envelopes.length, 1);
-    const stored = await f.pool.query(
-      'SELECT payload_hash,status FROM feedback_submissions WHERE owner_id=$1 AND id=$2',
-      [ownerId, input.submissionId],
-    );
-    assert.equal(f.state.statusRequests[0].payloadHash, stored.rows[0].payload_hash);
-    assert.equal(stored.rows[0].status, 'submitted');
   },
 );
 
 test(
-  'feedback status confirms non-delivery without resubmitting',
+  'feedback reports and submissions are refused before any diagnostics are built or stored',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async (t) => {
+    const f = await feedbackFixture(t);
+    let built = 0;
+    const first = await f.open(randomUUID(), async () => {
+      built++;
+      return 'Private diagnostic canary';
+    });
+    const second = await f.open();
+    const report = await first.app.inject({
+      method: 'POST',
+      url: '/api/feedback/report',
+      payload: { activity: [], errors: [], errorsAvailable: false },
+    });
+    assert.equal(report.statusCode, 403);
+    assert.equal(built, 0);
+    const input = f.submission();
+    for (const app of [first.app, second.app])
+      assert.equal(
+        (await app.inject({ method: 'POST', url: '/api/feedback', payload: input })).statusCode,
+        403,
+      );
+    assert.equal(f.state.envelopes.length, 0);
+    assert.equal(
+      (await second.app.inject({ url: `/api/feedback/${input.submissionId}` })).json().status,
+      'rejected',
+    );
+    assert.equal(f.state.statusRequests.length, 0);
+    const stored = (await f.pool.query('SELECT * FROM feedback_submissions')).rows;
+    assert.doesNotMatch(JSON.stringify(stored), /canary|Synthetic feedback/);
+  },
+);
+
+test(
+  'feedback status reports a refused submission as rejected without asking the collector',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
     const f = await feedbackFixture(t);
     const { app, ownerId } = await f.open();
     const input = f.submission();
-    f.state.beforeDeliver = async () => {
-      throw new Error('Synthetic collector request interrupted before acceptance');
-    };
+    f.state.receiptStatus = 'submitted';
     const first = await app.inject({ method: 'POST', url: '/api/feedback', payload: input });
-    assert.equal(first.json<FeedbackReceipt>().status, 'unknown');
-    f.state.beforeDeliver = undefined;
-    f.state.receiptStatus = 'rejected';
-
-    await f.pool.query(
-      "UPDATE feedback_submissions SET created_at=now()-interval '6 minutes' WHERE owner_id=$1 AND id=$2",
-      [ownerId, input.submissionId],
-    );
+    assert.equal(first.statusCode, 403);
+    assert.equal(f.state.envelopes.length, 0);
     const checked = await app.inject({ url: `/api/feedback/${input.submissionId}` });
     assert.deepEqual(checked.json<FeedbackReceipt>(), {
       submissionId: input.submissionId,
       status: 'rejected',
     });
-    assert.equal(f.state.statusRequests.length, 1);
-    assert.equal(f.state.envelopes.length, 1);
+    assert.equal(f.state.statusRequests.length, 0);
     const stored = await f.pool.query(
-      'SELECT status FROM feedback_submissions WHERE owner_id=$1 AND id=$2',
+      'SELECT status,request_hash FROM feedback_submissions WHERE owner_id=$1 AND id=$2',
       [ownerId, input.submissionId],
     );
-    assert.equal(stored.rows[0].status, 'rejected');
-    assert.equal(
-      (
-        await app.inject({ method: 'POST', url: '/api/feedback', payload: input })
-      ).json<FeedbackReceipt>().status,
-      'rejected',
-    );
-    assert.equal(f.state.envelopes.length, 1);
+    assert.deepEqual(stored.rows, [{ status: 'rejected', request_hash: '' }]);
   },
 );
 
 test(
-  'feedback status recovers partial delivery and repairs the original submission',
+  'a refused feedback submission stays rejected when it is sent again',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async (t) => {
+    const f = await feedbackFixture(t);
+    const { app, ownerId } = await f.open();
+    const input = f.submission();
+    f.state.receiptStatus = 'rejected';
+    const first = await app.inject({ method: 'POST', url: '/api/feedback', payload: input });
+    assert.equal(first.statusCode, 403);
+    assert.equal(f.state.envelopes.length, 0);
+    const checked = await app.inject({ url: `/api/feedback/${input.submissionId}` });
+    assert.deepEqual(checked.json<FeedbackReceipt>(), {
+      submissionId: input.submissionId,
+      status: 'rejected',
+    });
+    assert.equal(f.state.statusRequests.length, 0);
+    const stored = await f.pool.query(
+      'SELECT status,request_hash FROM feedback_submissions WHERE owner_id=$1 AND id=$2',
+      [ownerId, input.submissionId],
+    );
+    assert.deepEqual(stored.rows, [{ status: 'rejected', request_hash: '' }]);
+    assert.equal(
+      (await app.inject({ method: 'POST', url: '/api/feedback', payload: input })).statusCode,
+      403,
+    );
+    assert.equal(f.state.envelopes.length, 0);
+  },
+);
+
+test(
+  'feedback attachment repair is refused and sends nothing',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
     const f = await feedbackFixture(t);
@@ -13324,40 +13193,28 @@ test(
         },
       ],
     });
-    f.state.beforeDeliver = async () => {
-      throw new Error('Synthetic receipt lost after dispatch');
-    };
-    const first = await app.inject({ method: 'POST', url: '/api/feedback', payload: input });
-    assert.equal(first.json<FeedbackReceipt>().status, 'unknown');
-    assert.equal(f.state.envelopes.length, 1);
-    f.state.beforeDeliver = undefined;
     f.state.receiptStatus = 'partial';
-
-    await f.pool.query(
-      "UPDATE feedback_submissions SET created_at=now()-interval '6 minutes' WHERE owner_id=$1 AND id=$2",
+    const first = await app.inject({ method: 'POST', url: '/api/feedback', payload: input });
+    assert.equal(first.statusCode, 403);
+    assert.equal(f.state.envelopes.length, 0);
+    const checked = await app.inject({ url: `/api/feedback/${input.submissionId}` });
+    assert.deepEqual(checked.json<FeedbackReceipt>(), {
+      submissionId: input.submissionId,
+      status: 'rejected',
+    });
+    assert.equal(f.state.statusRequests.length, 0);
+    const stored = await f.pool.query(
+      'SELECT status,request_hash FROM feedback_submissions WHERE owner_id=$1 AND id=$2',
       [ownerId, input.submissionId],
     );
-    const recovered = await app.inject({ url: `/api/feedback/${input.submissionId}` });
-    assert.deepEqual(recovered.json<FeedbackReceipt>(), {
-      submissionId: input.submissionId,
-      status: 'partial',
-      issueUrl: 'https://linear.app/n8n/issue/LAB-1000/synthetic-feedback',
-      canRetryAttachments: true,
-    });
-    assert.equal(f.state.envelopes.length, 1);
-
-    f.state.receiptStatus = 'submitted';
+    assert.deepEqual(stored.rows, [{ status: 'rejected', request_hash: '' }]);
     const repaired = await app.inject({
       method: 'POST',
       url: `/api/feedback/${input.submissionId}/retry`,
       payload: {},
     });
-    assert.equal(repaired.json<FeedbackReceipt>().status, 'submitted');
-    assert.equal(f.state.envelopes.length, 2);
-    assert.equal(f.state.envelopes[1].action, 'repair');
-    assert.equal(f.state.envelopes[1].submissionId, input.submissionId);
-    assert.equal(f.state.envelopes[1].payloadHash, f.state.envelopes[0].payloadHash);
-    assert.deepEqual(f.state.envelopes[1].attachments, f.state.envelopes[0].attachments);
+    assert.equal(repaired.statusCode, 403);
+    assert.equal(f.state.envelopes.length, 0);
   },
 );
 
@@ -13996,20 +13853,15 @@ test(
     assert.deepEqual(unavailable.modelUsage, []);
     assert.equal(unavailable.turns.find((row: any) => row.background)?.status, 'failed');
     assert.equal(unavailable.messages.length, 200);
-    const runtime = await f.open(ownerId, () => buildFeedbackReport(options));
-    const prepared = await runtime.app.inject({ method: 'POST', url: '/api/feedback/report' });
-    assert.equal(prepared.statusCode, 200);
-    const snapshot = prepared.json<{ id: string; content: string }>();
-    const sent = await runtime.app.inject({
-      method: 'POST',
-      url: '/api/feedback',
-      payload: f.submission({ reportId: snapshot.id }),
+    let built = 0;
+    const runtime = await f.open(ownerId, () => {
+      built++;
+      return buildFeedbackReport(options);
     });
-    assert.equal(sent.json().status, 'submitted');
-    assert.equal(
-      Buffer.from(f.state.envelopes.at(-1)!.report!.data, 'base64').toString(),
-      snapshot.content,
-    );
+    const prepared = await runtime.app.inject({ method: 'POST', url: '/api/feedback/report' });
+    assert.equal(prepared.statusCode, 403);
+    assert.equal(built, 0);
+    assert.equal(f.state.envelopes.length, 0);
   },
 );
 

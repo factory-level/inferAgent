@@ -34,7 +34,13 @@ try {
     readFile('pnpm-lock.yaml', 'utf8'),
     readFile('node_modules/.pnpm/lock.yaml', 'utf8').catch(() => ''),
   ]);
-  if (wanted !== installed) await run('pnpm', ['install', '--frozen-lockfile', '--prod=false']);
+  if (wanted !== installed) {
+    if (!process.env.NODE_AUTH_TOKEN)
+      throw new Error(
+        'Installing dependencies needs NODE_AUTH_TOKEN: a GitHub token with the read:packages scope and access to the factory-level package @factory-level/infereval-capture. See Install from source, Get package access.',
+      );
+    await run('pnpm', ['install', '--frozen-lockfile', '--prod=false']);
+  }
   if (production) await run('pnpm', ['run', 'build']);
   const { stdout } = await promisify(execFile)('docker', ['info', '--format', '{{.NCPU}}']);
   const dockerCpus = Number(stdout.trim());

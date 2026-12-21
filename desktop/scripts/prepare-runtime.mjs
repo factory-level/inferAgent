@@ -176,6 +176,8 @@ if (hostOnly) {
           'build',
           '--platform',
           `linux/${architecture}`,
+          '--secret',
+          'id=node_auth_token,env=NODE_AUTH_TOKEN',
           '-f',
           item.dockerfile,
           '-t',

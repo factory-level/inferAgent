@@ -54,6 +54,9 @@ function fixture() {
     }
   }
   class Api extends RpcTarget {
+    async connectGadget(): Promise<never> {
+      throw new Error('A sign-in token never presents a connection key.');
+    }
     async authenticate(token: string) {
       assert.equal(token, config.token);
       return new RpcStub(new User());
@@ -124,4 +127,64 @@ test('Gatekeeper management preserves the bound central Space and native workspa
   );
   assert.equal(tools?.managementUrl.includes(config.token), false);
   assert.throws(() => createInferosGatekeeper(JSON.stringify({ ...config, spaceId: 'foreign' })));
+});
+
+test('a connection key reaches the Gadget directly, without a sign-in session', async () => {
+  const key = `${config.workspaceId}:${'b'.repeat(64)}`;
+  const { token: _token, ...keyed } = config;
+  const presented: string[] = [];
+  let reaches = {
+    workspaceId: config.workspaceId,
+    gadgetId: config.gadgetId,
+    connectedAs: { id: config.userId },
+  };
+  class Bridge extends RpcTarget {
+    async listTools() {
+      return [{ name: 'read_record', inputSchema: { type: 'object' } }];
+    }
+  }
+  class Gadget extends RpcTarget {
+    async getMetadata() {
+      return reaches;
+    }
+    async connectToGadget() {
+      return new RpcStub(new Bridge());
+    }
+  }
+  class Api extends RpcTarget {
+    async connectGadget(value: string) {
+      presented.push(value);
+      return new RpcStub(new Gadget());
+    }
+    async authenticate(): Promise<never> {
+      throw new Error('A connection key never signs in.');
+    }
+  }
+  const tools = createInferosGatekeeper(
+    JSON.stringify({ ...keyed, connectionKey: key }),
+    () => new RpcStub(new Api()),
+  )!;
+  assert.equal((await tools.servers()).length, 2);
+  assert.deepEqual(presented, [key, key]);
+  assert.equal(JSON.stringify(await tools.servers()).includes(key), false);
+  assert.equal(tools.managementUrl.includes(key), false);
+
+  // A key that opens another Gadget or person lists nothing.
+  reaches = { ...reaches, gadgetId: config.gadgetId + 1 };
+  await assert.rejects(tools.servers(), /opens a different Gadget/);
+  reaches = { ...reaches, gadgetId: config.gadgetId, connectedAs: { id: 'someone-else' } };
+  await assert.rejects(tools.servers(), /different user/);
+});
+
+test('the configuration holds exactly one credential, and a key of its own workspace', () => {
+  const key = `${config.workspaceId}:${'b'.repeat(64)}`;
+  const { token: _token, ...keyed } = config;
+  assert.throws(() => createInferosGatekeeper(JSON.stringify(keyed)));
+  assert.throws(() => createInferosGatekeeper(JSON.stringify({ ...config, connectionKey: key })));
+  assert.throws(() =>
+    createInferosGatekeeper(
+      JSON.stringify({ ...keyed, connectionKey: `${'c'.repeat(64)}:${'b'.repeat(64)}` }),
+    ),
+  );
+  assert.ok(createInferosGatekeeper(JSON.stringify({ ...keyed, connectionKey: key })));
 });

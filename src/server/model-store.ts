@@ -40,6 +40,36 @@ interface ModelStore {
   ): Promise<T>;
 }
 
+export function createLocalModelStore(hostId: string): ModelStore {
+  let state: ModelState = {
+    hostId,
+    connections: [],
+    selection: null,
+    selectionSet: false,
+    routes: {},
+    backups: [],
+  };
+  let pending: Promise<unknown> = Promise.resolve();
+  return {
+    async initialize() {},
+    async read() {
+      return structuredClone(state);
+    },
+    change(run, signal) {
+      const next = pending.then(async () => {
+        signal?.throwIfAborted();
+        const draft = structuredClone(state);
+        const result = await run(draft);
+        signal?.throwIfAborted();
+        state = draft;
+        return result;
+      });
+      pending = next.catch(() => {});
+      return next;
+    },
+  };
+}
+
 export function createDatabaseModelStore(options: {
   database: Pool;
   ownerId: string;

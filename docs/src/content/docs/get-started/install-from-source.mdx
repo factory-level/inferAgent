@@ -82,6 +82,28 @@ Keep the key with your backup; saved credentials can't be read without it. If en
 </TabItem>
 </Tabs>
 
+## Get package access
+
+Nod depends on `@factory-level/infereval-capture`, a private package on GitHub Packages. Installing or building Nod from source needs a GitHub token with the `read:packages` scope and access to that package, so only members of the factory-level organization can do it. Without access, use the [desktop app](/deploy/desktop-app/) or a [prebuilt self-host bundle](/deploy/self-host/).
+
+1. Give your GitHub CLI token the `read:packages` scope.
+
+   ```sh title="Terminal"
+   gh auth refresh -h github.com -s read:packages
+   ```
+
+2. Add the registry credential to your user npm configuration. The repository's `.npmrc` names only the registry: pnpm doesn't read a token from a project file.
+
+   ```sh title="Terminal"
+   echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' >> ~/.npmrc
+   ```
+
+3. Export the token in each terminal that installs or starts Nod. `pnpm start` also passes it to the browser image build as a build secret, which never stays in the image.
+
+   ```sh title="Terminal"
+   export NODE_AUTH_TOKEN=$(gh auth token)
+   ```
+
 ## Start Nod
 
 <Steps>
@@ -121,13 +143,14 @@ Settings live in `.env`, and you need to restart after you change them. See [Con
 
 ## Troubleshooting
 
-| You see                                | Do this                                                                                                                                                                                                                                   |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Use Node.js 24.21.0 or newer.`        | Install a newer Node.js and run `pnpm start` again.                                                                                                                                                                                       |
-| Docker errors on start                 | Make sure Docker is running and `docker compose version` reports v2.                                                                                                                                                                      |
-| `the --chmod option requires BuildKit` | Install the [Docker Buildx plugin](https://github.com/docker/buildx#installing) and check that `docker buildx version` works. If `DOCKER_BUILDKIT=0` is set in your environment, remove it or set it to `1`. Then run `pnpm start` again. |
-| A missing or unreadable Vault key      | Restore the original key and check its permissions. Don't generate a replacement for encrypted data. See [Vault configuration](/deploy/configuration/#vault).                                                                             |
-| The port is in use                     | Set another `PORT` in `.env`. The default is `4310`.                                                                                                                                                                                      |
+| You see                                                                   | Do this                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401` or `403` from `npm.pkg.github.com`, or `No package token was given` | Follow [Get package access](#get-package-access), then run `pnpm start` again.                                                                                                                                                            |
+| `Use Node.js 24.21.0 or newer.`                                           | Install a newer Node.js and run `pnpm start` again.                                                                                                                                                                                       |
+| Docker errors on start                                                    | Make sure Docker is running and `docker compose version` reports v2.                                                                                                                                                                      |
+| `the --chmod option requires BuildKit`                                    | Install the [Docker Buildx plugin](https://github.com/docker/buildx#installing) and check that `docker buildx version` works. If `DOCKER_BUILDKIT=0` is set in your environment, remove it or set it to `1`. Then run `pnpm start` again. |
+| A missing or unreadable Vault key                                         | Restore the original key and check its permissions. Don't generate a replacement for encrypted data. See [Vault configuration](/deploy/configuration/#vault).                                                                             |
+| The port is in use                                                        | Set another `PORT` in `.env`. The default is `4310`.                                                                                                                                                                                      |
 
 ## Related resources
 

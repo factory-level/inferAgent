@@ -102,7 +102,7 @@ export function StartupFeedback({
     >
       <DialogContent className="startup-feedback" aria-describedby={undefined} aria-busy={busy}>
         <DialogTitle>Report a startup bug</DialogTitle>
-        <p>Nod can send this report while its background service is stopped.</p>
+        <p>inferAgent can send this report while its background service is stopped.</p>
         {context && (
           <p>
             Recipient:{' '}
@@ -118,7 +118,7 @@ export function StartupFeedback({
           <p role="alert">
             {context.recovery.message}{' '}
             {context.recovery.canPreserve &&
-              'The previous report may already have been sent. Starting a new report can create a duplicate. Nod will first keep a local copy of the unreadable saved status.'}
+              'The previous report may already have been sent. Starting a new report can create a duplicate. inferAgent will first keep a local copy of the unreadable saved status.'}
           </p>
         )}
         {!receipt && (

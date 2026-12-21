@@ -26,6 +26,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  packages: read
 
 env:
   NOD_RELEASE_SOURCE: ${{ github.sha }}
@@ -39,7 +40,7 @@ jobs:
   plan:
     name: Check release prerequisites
     if: github.ref == 'refs/heads/main'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ vars.RUNNER_SMALL || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 60
     environment:
       name: release
@@ -98,6 +99,9 @@ jobs:
           NOD_AUTOMATIC_RELEASE: ${{ inputs.automatic || false }}
           NOD_RELEASE_HIGHLIGHTS: ${{ inputs.highlights }}
           NOD_RELEASE_VIDEO: ${{ inputs.video }}
+          RUNNER_LARGE: ${{ vars.RUNNER_LARGE }}
+          RUNNER_LARGE_ARM: ${{ vars.RUNNER_LARGE_ARM }}
+          RUNNER_MAC: ${{ vars.RUNNER_MAC }}
         run: node .github/scripts/desktop-release.mjs plan
       - name: Save original release context
         if: steps.plan.outputs.release_needed == 'true'
@@ -145,7 +149,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.runtime_matrix) }}
     runs-on: ${{ matrix.linux_runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     environment:
       name: release
       deployment: false
@@ -155,6 +159,7 @@ jobs:
       NOD_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
       NOD_SIGNING_CERTIFICATE_SHA256: ${{ vars.APPLE_CERTIFICATE_SHA256 }}
       NOD_RUNTIME_REFRESH: ${{ needs.plan.outputs.runtime_refresh }}
+      DOCKER_GHA_CACHE: ${{ !startsWith(matrix.linux_runner, 'blacksmith-') && format('desktop-images-{0}', matrix.arch) || '' }}
     steps:
       - name: Check out the tested revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -169,16 +174,25 @@ jobs:
           node-version: '24.21.0'
           cache: pnpm
       - name: Install validation dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
+        if: env.DOCKER_GHA_CACHE == ''
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
         with:
           cache-key: n8n-io/nod/desktop-images-${{ matrix.arch }}
+      - name: Set up Docker Buildx on a GitHub-hosted runner
+        if: env.DOCKER_GHA_CACHE != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - name: Build the workspace image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
           file: Dockerfile.workspace
+          cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-workspace', env.DOCKER_GHA_CACHE) || '' }}
+          cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-workspace', env.DOCKER_GHA_CACHE) || '' }}
           platforms: linux/${{ matrix.docker_arch }}
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -188,6 +202,9 @@ jobs:
         with:
           context: .
           file: Dockerfile.browser
+          cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/${{ matrix.docker_arch }}
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -255,6 +272,9 @@ jobs:
           path: ~/Library/Caches/electron
           key: desktop-electron-${{ matrix.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
       - name: Install and build without signing credentials
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
@@ -278,13 +298,14 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.mac_matrix) }}
     runs-on: ${{ matrix.mac_runner }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     environment:
       name: release
       deployment: false
     permissions:
       actions: read
       contents: read
+      packages: read
     env:
       NOD_DESKTOP_TARGET: ${{ matrix.platform }}
       NOD_SIGNING_MODE: ${{ vars.NOD_SIGNING_MODE || 'self-signed' }}
@@ -322,13 +343,16 @@ jobs:
           path: ~/Library/Caches/electron
           key: desktop-electron-${{ matrix.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
       - name: Install and build without signing credentials
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile --cpu=${{ matrix.arch }} --cpu=arm64
           pnpm --dir desktop install --frozen-lockfile
           pnpm run build
       - name: Wait for this Mac's runtime images
         if: matrix.runtime_reused != 'true'
-        timeout-minutes: 40
+        timeout-minutes: 60
         env:
           GH_TOKEN: ${{ github.token }}
           NOD_IMAGE_ARCH: ${{ matrix.arch }}
@@ -440,10 +464,11 @@ jobs:
     name: Build the Windows runtime
     needs: plan
     if: needs.plan.outputs.release_needed == 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: ${{ vars.RUNNER_LARGE || 'blacksmith-16vcpu-ubuntu-2404' }}
     timeout-minutes: 60
     env:
       NOD_RUNTIME_ASSETS: .local/windows-runtime-assets
+      DOCKER_GHA_CACHE: ${{ vars.RUNNER_LARGE && !startsWith(vars.RUNNER_LARGE, 'blacksmith-') && 'desktop-images-win32-x64' || '' }}
       NOD_WINDOWS_RUNTIME_TAG: ${{ needs.plan.outputs.windows_runtime_tag }}
       NOD_WINDOWS_RUNTIME_FINGERPRINT: ${{ needs.plan.outputs.windows_runtime_fingerprint }}
       NOD_RUNTIME_REFRESH: ${{ needs.plan.outputs.runtime_refresh }}
@@ -463,18 +488,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/desktop-release.mjs reuse-windows-runtime
       - if: env.NOD_WINDOWS_RUNTIME_TAG == ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: pnpm install --frozen-lockfile
       - name: Set up Docker build cache
-        if: env.NOD_WINDOWS_RUNTIME_TAG == ''
+        if: env.NOD_WINDOWS_RUNTIME_TAG == '' && env.DOCKER_GHA_CACHE == ''
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
         with:
           cache-key: n8n-io/nod/desktop-images-win32-x64
+      - name: Set up Docker Buildx on a GitHub-hosted runner
+        if: env.NOD_WINDOWS_RUNTIME_TAG == '' && env.DOCKER_GHA_CACHE != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - name: Build the workspace image
         if: env.NOD_WINDOWS_RUNTIME_TAG == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
           file: Dockerfile.workspace
+          cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-workspace', env.DOCKER_GHA_CACHE) || '' }}
+          cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-workspace', env.DOCKER_GHA_CACHE) || '' }}
           platforms: linux/amd64
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -485,6 +518,9 @@ jobs:
         with:
           context: .
           file: Dockerfile.browser
+          cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/amd64
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ needs.plan.outputs.runtime_refresh }}
@@ -538,7 +574,10 @@ jobs:
         with:
           go-version: '1.26.8'
           cache: false
-      - run: |
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
+        run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
           choco install nsis --yes --no-progress
@@ -572,6 +611,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
+      packages: read
     env:
       NOD_DESKTOP_VERSION: ${{ needs.plan.outputs.version }}
       NOD_RELEASE_BUILD: 'true'
@@ -590,7 +630,10 @@ jobs:
         with:
           go-version: '1.26.8'
           cache: false
-      - run: |
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
+        run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
           choco install nsis --yes --no-progress
@@ -657,8 +700,8 @@ jobs:
     name: Verify uploaded assets and prepare the release
     needs: [plan, images, mac, mac-checks, windows, windows-checks, linux]
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.images.result == 'success' || needs.images.result == 'skipped') && needs.mac.result == 'success' && needs.mac-checks.result == 'success' && needs.windows.result == 'success' && needs.windows-checks.result == 'success' && needs.linux.result == 'success' }}
-    runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 30
+    runs-on: ${{ vars.RUNNER_LARGE || 'blacksmith-16vcpu-ubuntu-2404' }}
+    timeout-minutes: 90
     environment: release
     env:
       NOD_SIGNING_MODE: ${{ vars.NOD_SIGNING_MODE || 'self-signed' }}

@@ -46,9 +46,7 @@
   border-radius: var(--radius-full);
   background: var(--surface);
   color: var(--text-secondary);
-  box-shadow:
-    0 1px 3px #0000000d,
-    0 3px 10px #00000005;
+  box-shadow: var(--shadow-sm);
   opacity: 0;
   transform: scale(0.94);
   transition:
@@ -57,11 +55,6 @@
     background 120ms ease,
     border-color 120ms ease,
     box-shadow 120ms ease;
-}
-:root[data-theme='dark'] .sidebar-edge-face {
-  box-shadow:
-    0 1px 3px #00000033,
-    0 3px 10px #0000001a;
 }
 .sidebar-edge[data-revealed] .sidebar-edge-toggle,
 .sidebar-edge-toggle:focus-visible {

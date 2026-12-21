@@ -37,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: linux-desktop-${{ github.workflow }}-${{ github.ref }}
@@ -45,14 +46,15 @@ concurrency:
 jobs:
   build:
     name: Linux x64 Flatpak
-    runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 90
+    runs-on: ${{ vars.RUNNER_LARGE || 'blacksmith-16vcpu-ubuntu-2404' }}
+    timeout-minutes: 150
     environment:
       name: ${{ github.ref == 'refs/heads/main' && inputs.source != '' && 'release' || 'linux-preview' }}
       deployment: false
     env:
       NOD_DESKTOP_TARGET: linux-x64
       NOD_RUNTIME_REFRESH: ${{ inputs.runtime_refresh || 'local' }}
+      DOCKER_GHA_CACHE: ${{ vars.RUNNER_LARGE && !startsWith(vars.RUNNER_LARGE, 'blacksmith-') && 'desktop-images-linux-x64' || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -79,6 +81,9 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.electronjs.Electron2.BaseApp//25.08
       - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.github/github-packages.npmrc
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
@@ -89,14 +94,20 @@ jobs:
           echo "NOD_DESKTOP_VERSION=${RELEASE_VERSION:-$(node -p 'JSON.parse(require("fs").readFileSync("desktop/package.json")).version')}" >> "$GITHUB_ENV"
           echo "NOD_RELEASE_SOURCE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Set up Docker build cache
+        if: env.DOCKER_GHA_CACHE == ''
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
         with:
           cache-key: n8n-io/nod/desktop-images-linux-x64
+      - name: Set up Docker Buildx on a GitHub-hosted runner
+        if: env.DOCKER_GHA_CACHE != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - name: Build the workspace image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
           file: Dockerfile.workspace
+          cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-workspace', env.DOCKER_GHA_CACHE) || '' }}
+          cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-workspace', env.DOCKER_GHA_CACHE) || '' }}
           platforms: linux/amd64
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ env.NOD_RUNTIME_REFRESH }}
@@ -106,6 +117,9 @@ jobs:
         with:
           context: .
           file: Dockerfile.browser
+          cache-from: ${{ env.DOCKER_GHA_CACHE && format('type=gha,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          cache-to: ${{ env.DOCKER_GHA_CACHE && format('type=gha,mode=max,scope={0}-browser', env.DOCKER_GHA_CACHE) || '' }}
+          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
           platforms: linux/amd64
           load: true
           build-args: NOD_RUNTIME_REFRESH=${{ env.NOD_RUNTIME_REFRESH }}

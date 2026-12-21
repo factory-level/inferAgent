@@ -112,9 +112,24 @@ export async function evalImages(environment: Record<string, string | undefined>
         throw new Error(`Docker image ${fromEnv} is missing.`);
       return fromEnv;
     }
+    if (dockerfile === 'Dockerfile.browser' && !process.env.NODE_AUTH_TOKEN)
+      throw new Error(
+        'Building Dockerfile.browser needs NODE_AUTH_TOKEN: a GitHub token with the read:packages scope and access to the factory-level package @factory-level/infereval-capture. For example: NODE_AUTH_TOKEN=$(gh auth token).',
+      );
     const built = await runProcess(
       'docker',
-      ['build', '-q', '-f', dockerfile, ...target, '-t', tag, '.'],
+      [
+        'build',
+        '-q',
+        '--secret',
+        'id=node_auth_token,env=NODE_AUTH_TOKEN',
+        '-f',
+        dockerfile,
+        ...target,
+        '-t',
+        tag,
+        '.',
+      ],
       {
         cwd: repository,
         timeoutMs: 1_800_000,

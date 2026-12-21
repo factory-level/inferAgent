@@ -1,6 +1,5 @@
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import type { Configuration } from '../../shared/contracts';
-import './connections.css';
 
 export function Apps(props: { configuration?: Configuration; onAsk(text: string): void }) {
   return (

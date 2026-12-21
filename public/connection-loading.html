@@ -4,17 +4,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="application-name" content="inferAgent" />
+    <meta name="theme-color" content="#f6f5fb" />
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
     />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script src="/theme-init.js"></script>
     <title>Opening Google · inferAgent</title>
     <style>
+      @font-face {
+        font-family: 'Geist';
+        src: url('/fonts/Geist-Variable.woff2') format('woff2');
+        font-weight: 100 900;
+        font-display: swap;
+      }
       :root {
-        color-scheme: light dark;
-        background: #fafafa;
-        color: #191919;
+        background: #f6f5fb;
+        color: #141223;
       }
       body {
         margin: 0;
@@ -22,7 +31,8 @@
         display: grid;
         place-items: center;
         font:
-          16px/1.5 system-ui,
+          14px/1.5 'Geist',
+          system-ui,
           sans-serif;
         -webkit-font-smoothing: antialiased;
       }
@@ -37,7 +47,7 @@
       h1 {
         margin: 23px 0 0;
         font-size: 21px;
-        font-weight: 550;
+        font-weight: 600;
         letter-spacing: -0.4px;
       }
       .progress {
@@ -46,8 +56,8 @@
         width: 21px;
         height: 21px;
         margin: 22px auto 0;
-        border: 2px solid #e0e0e0;
-        border-top-color: #6d28d9;
+        border: 2px solid #e0dded;
+        border-top-color: #2563eb;
         border-radius: 50%;
         animation: spin 1s linear infinite;
       }
@@ -62,15 +72,13 @@
           border-style: dotted;
         }
       }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          background: #191919;
-          color: #fafafa;
-        }
-        .progress {
-          border-color: #464646;
-          border-top-color: #a78bfa;
-        }
+      :root[data-theme='dark'] {
+        background: #030208;
+        color: #eceaf6;
+      }
+      :root[data-theme='dark'] .progress {
+        border-color: #2c2946;
+        border-top-color: #60a5fa;
       }
     </style>
   </head>
