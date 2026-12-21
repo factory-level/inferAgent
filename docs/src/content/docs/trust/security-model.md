@@ -173,7 +173,8 @@ identifiers are unchanged. Customer distribution still needs approved terms/priv
 license verification, including separately licensed speech components. Canonical integration
 [evidence](https://github.com/factory-level/inferops/blob/develop/docs/agent/architecture/inferagent-local.md)
 is maintained in InferOps. The local Gatekeeper adapter pins a server-side inferOS session to
-one owner, workspace and Gadget. Branded inferlab and inferCRM connections are managed there;
+one owner, workspace and Gadget. Branded inferlab and inferCRM connections are managed there
+(inferCRM through inferOS's InferCRM Gatekeeper, one Space connection per Space);
 the native Apps catalogue and direct external connector execution are disabled. Discovery and
 execution recheck current central admission. inferOS owns exact delegated approvals and action
 results. A pending result is not success, and a timeout must not trigger an automatic write retry.
