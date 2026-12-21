@@ -1,4 +1,5 @@
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
+import { registerGatekeeperReview } from './gatekeeper-review.ts';
 import { createGatekeeperExecution } from './gatekeeper-execution.ts';
 import { createInferosGatekeeper } from '../providers/inferos/gatekeeper.ts';
 import type { GatekeeperTools } from '../ports/gatekeeper.ts';
@@ -3518,6 +3519,7 @@ async function initializeApplication(
   vaultAccess.registerRoutes(app);
   adapters.integrationBrowser?.registerRoutes(app);
   integrations.registerRoutes(app);
+  registerGatekeeperReview(app, adapters.gatekeeper);
   localFiles.registerRoutes(app);
   computerUse.registerRoutes(app);
   personal.registerRoutes(app);

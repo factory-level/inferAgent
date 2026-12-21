@@ -4,6 +4,7 @@ import {
   mapFrame,
   mapPoint,
   mapTileSize,
+  pictureSlots,
   presentationImages,
   presentationInputSchema,
   presentationSchema,
@@ -1654,4 +1655,312 @@ test('the browser proxy refuses a WebSocket upgrade to a private destination', a
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('resource cards cannot carry executable actions or trigger preview crawling', () => {
+  const card = {
+    version: 1,
+    type: 'items',
+    title: 'Available resources',
+    sources: [],
+    items: [
+      {
+        title: 'Site checklist',
+        resource: { kind: 'widget', source: 'InferWork' },
+        url: 'https://work.example.com/checklist',
+        image: { artifactId: '00000000-0000-4000-8000-000000000001', alt: 'Example checklist' },
+      },
+    ],
+  };
+  const parsed = presentationSchema.parse(card);
+  assert.deepEqual(pictureSlots(parsed), [null]);
+  assert.equal(presentationImages(parsed).length, 1);
+  for (const url of [
+    'javascript:alert(1)',
+    'http://127.0.0.1/run',
+    'https://user:secret@example.com/run',
+  ]) {
+    assert.equal(
+      presentationSchema.safeParse({ ...card, items: [{ ...card.items[0], url }] }).success,
+      false,
+    );
+  }
+  assert.equal(
+    presentationSchema.safeParse({
+      ...card,
+      items: [
+        {
+          ...card.items[0],
+          resource: { ...card.items[0].resource, action: 'execute', approved: true },
+        },
+      ],
+    }).success,
+    false,
+  );
+  assert.equal(
+    presentationSchema.safeParse({
+      ...card,
+      items: [{ ...card.items[0], resource: { kind: 'program', source: 'InferOS' } }],
+    }).success,
+    true,
+  );
+});
+
+test('resource cards accept opaque references without widening model URL policy', () => {
+  const card = {
+    version: 1,
+    type: 'items',
+    title: 'Resources',
+    sources: [],
+    items: [
+      {
+        title: 'Export report',
+        resource: {
+          kind: 'program',
+          source: 'inferos',
+          reference: { type: 'discovery_entry', id: 'opaque-target' },
+        },
+      },
+    ],
+  };
+  assert.equal(presentationInputSchema.safeParse(card).success, true);
+  assert.deepEqual(pictureSlots(presentationSchema.parse(card)), [null]);
+  for (const reference of [
+    { type: 'url', id: 'http://localhost/run' },
+    { type: 'discovery_entry', id: 'opaque-target', approved: true },
+    { type: 'discovery_entry', id: 'opaque-target', url: 'http://localhost/run' },
+  ]) {
+    assert.equal(
+      presentationInputSchema.safeParse({
+        ...card,
+        items: [{ ...card.items[0], resource: { ...card.items[0].resource, reference } }],
+      }).success,
+      false,
+    );
+  }
+});
+
+test('native review cards accept only a managed connection and action handle', () => {
+  const card = {
+    version: 1,
+    type: 'items',
+    title: 'Program action',
+    sources: [],
+    items: [
+      {
+        title: 'Export report',
+        resource: {
+          kind: 'program',
+          source: 'InferOS',
+          approval: { connectionId: 'inferos:inferlab', actionId: 7 },
+        },
+      },
+    ],
+  };
+  assert.equal(presentationSchema.safeParse(card).success, true);
+  for (const approval of [
+    { connectionId: 'other', actionId: 7 },
+    { connectionId: 'inferos:inferlab', actionId: 7, approved: true },
+    { connectionId: 'inferos:inferlab', actionId: 7, url: 'http://localhost/run' },
+    { connectionId: 'inferos:inferlab', actionId: -1 },
+  ])
+    assert.equal(
+      presentationSchema.safeParse({
+        ...card,
+        items: [
+          {
+            ...card.items[0],
+            resource: {
+              ...card.items[0]!.resource,
+              approval,
+            },
+          },
+        ],
+      }).success,
+      false,
+    );
+  assert.equal(
+    presentationSchema.safeParse({
+      ...card,
+      items: [
+        {
+          ...card.items[0],
+          resource: {
+            ...card.items[0]!.resource,
+            reference: { type: 'discovery_entry', id: 'opaque-target' },
+          },
+        },
+      ],
+    }).success,
+    false,
+  );
+});
+
+test('reference cards load authorized previews, open on click and abort on removal', async (t) => {
+  const { JSDOM } = await import('jsdom');
+  const { act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { Items } = await import('../src/web/components/presentation-cards.tsx');
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1:4310/' });
+  const names = ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'] as const;
+  const previous = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  let mounted = true;
+  const calls: Array<{ path: string; signal?: AbortSignal | null }> = [];
+  let finish: ((value: Response) => void) | undefined;
+  t.mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (path.startsWith('/api/discovery/preview?'))
+      return Response.json({
+        kind: 'image',
+        mimeType: 'image/png',
+        base64: 'aGVsbG8=',
+        label: 'Published template preview',
+      });
+    calls.push({ path, signal: init?.signal });
+    return new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+  });
+  try {
+    const visual = presentationSchema.parse({
+      version: 1,
+      type: 'items',
+      title: 'Resources',
+      sources: [],
+      items: [
+        {
+          title: 'Export report',
+          resource: {
+            kind: 'program',
+            source: 'inferos',
+            reference: { type: 'discovery_entry', id: 'opaque-target' },
+          },
+        },
+      ],
+    });
+    assert.equal(visual.type, 'items');
+    if (visual.type !== 'items') throw new Error('Expected items');
+    await act(async () => root.render(createElement(Items, { visual })));
+    assert.equal(calls.length, 0);
+    assert.equal(
+      dom.window.document.querySelector('img')?.getAttribute('src'),
+      'data:image/png;base64,aGVsbG8=',
+    );
+    const button = dom.window.document.querySelector<HTMLButtonElement>('button')!;
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.path, '/api/discovery/open?type=discovery_entry&id=opaque-target');
+    await act(async () =>
+      root.render(
+        createElement(Items, {
+          visual: {
+            ...visual,
+            items: [
+              {
+                title: 'Export report',
+                resource: {
+                  kind: 'program',
+                  source: 'inferos',
+                  approval: { connectionId: 'inferos:inferlab', actionId: 7 },
+                },
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    assert.equal(calls[0]!.signal?.aborted, true);
+    const review = dom.window.document.querySelector<HTMLButtonElement>('button')!;
+    assert.match(review.textContent ?? '', /Review in InferOS/);
+    await act(async () => {
+      review.click();
+      review.click();
+    });
+    assert.equal(calls.length, 2);
+    assert.equal(
+      calls[1]!.path,
+      '/api/gatekeeper/review?connectionId=inferos%3Ainferlab&actionId=7',
+    );
+    await act(async () => root.unmount());
+    mounted = false;
+    assert.equal(calls[1]!.signal?.aborted, true);
+    assert.equal(calls[0]!.signal?.aborted, true);
+    await act(async () =>
+      finish!(Response.json({ kind: 'link', href: 'http://127.0.0.1:9187/open' })),
+    );
+    assert.equal(dom.window.location.href, 'http://127.0.0.1:4310/');
+  } finally {
+    if (mounted) await act(async () => root.unmount());
+    names.forEach((name, index) => {
+      const descriptor = previous[index];
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+    dom.window.close();
+  }
+});
+
+test('widget cards open fresh template details without running a tool or following a model URL', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      `
+    import assert from 'node:assert/strict';
+    import { JSDOM } from 'jsdom';
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1:4310/' });
+    for (const name of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'HTMLInputElement',
+      'MutationObserver', 'CustomEvent', 'NodeFilter', 'DocumentFragment'])
+      Object.defineProperty(globalThis, name, { configurable: true, value: name === 'window' ? dom.window : dom.window[name] });
+    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const { act, createElement } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { Items } = await import('./src/web/components/presentation-cards.tsx');
+    const { presentationSchema } = await import('./src/shared/presentation.ts');
+    const root = createRoot(document.getElementById('root'));
+    const paths = [];
+    globalThis.fetch = async path => {
+      paths.push(path);
+      if (path.startsWith('/api/discovery/preview?')) return Response.json({ kind: 'unavailable', reason: 'not_supported' });
+      assert.equal(path, '/api/discovery/open?type=widget&id=project%2Fboard');
+      return Response.json({ kind: 'template', source: 'builtin', widget: 'project/board',
+        title: 'Current board definition', purpose: 'Review progress.', version: null });
+    };
+    try {
+      const visual = presentationSchema.parse({ version: 1, type: 'items', title: 'Widgets', sources: [],
+        items: [{ title: 'Old board title', resource: { kind: 'widget', source: 'InferLab',
+          reference: { type: 'widget', id: 'project/board' } } }] });
+      await act(async () => root.render(createElement(Items, { visual })));
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+      await act(async () => document.querySelector('button').click());
+      const dialog = document.querySelector('[role="dialog"]');
+      assert.ok(dialog);
+      assert.ok(dialog.textContent.includes('Current board definition'));
+      assert.equal(paths.filter(path => path.startsWith('/api/discovery/open?')).length, 1);
+      assert.equal(paths.length, 2);
+      assert.equal(dom.window.location.href, 'http://127.0.0.1:4310/');
+      await act(async () => root.render(createElement('div')));
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close();
+    }
+  `,
+    ],
+    { encoding: 'utf8', timeout: 30000 },
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
 });

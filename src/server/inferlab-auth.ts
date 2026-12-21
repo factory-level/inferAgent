@@ -2,6 +2,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { discoveryReferenceSchema } from '../shared/discovery.ts';
+import { resolveDiscoveryReference, readDiscoveryPreview } from './discovery-references.ts';
 
 export interface InferlabAuth {
   origin: string;
@@ -123,8 +125,11 @@ export function registerInferlabAccess(
     const grant = sessions.get(id);
     if (grant && (await admitted(grant))) return;
     forget(id);
-    throw new Error(
-      'The initiating inferlab session expired or was revoked. Start new work after signing in.',
+    throw Object.assign(
+      new Error(
+        'The initiating inferlab session expired or was revoked. Start new work after signing in.',
+      ),
+      { statusCode: 401 },
     );
   });
   app.addHook('onRequest', (req, _reply, done) => {
@@ -276,6 +281,40 @@ export function registerInferlabAccess(
       return reply.redirect('/auth/inferlab');
     }
   });
+  for (const operation of ['open', 'preview'] as const) {
+    app.get(`/api/discovery/${operation}`, async (req, reply) => {
+      reply.header('cache-control', 'no-store');
+      const target = discoveryReferenceSchema.safeParse(req.query);
+      if (!target.success) return reply.code(400).send({ error: 'Invalid discovery reference.' });
+      const context = workContext.getStore();
+      const id = context?.app === app ? context.id : '';
+      const grant = sessions.get(id);
+      const current = async () => {
+        if (!grant || sessions.get(id) !== grant || !(await admitted(grant))) {
+          forget(id);
+          throw Object.assign(
+            new Error('The current inferlab session is unavailable or revoked.'),
+            {
+              statusCode: 401,
+            },
+          );
+        }
+      };
+      await current();
+      const resolve = operation === 'open' ? resolveDiscoveryReference : readDiscoveryPreview;
+      const result = await resolve(async (path) => {
+        await current();
+        return request(path, {
+          headers: {
+            authorization: `Bearer ${grant!.token}`,
+            'x-workspace-id': config.spaceId,
+          },
+        });
+      }, target.data);
+      await current();
+      return result;
+    });
+  }
   return async (req: FastifyRequest) => {
     const id = cookieValue(req, cookie);
     const grant = id ? sessions.get(hash(id)) : undefined;

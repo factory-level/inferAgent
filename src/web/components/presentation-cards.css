@@ -1114,3 +1114,102 @@ button.card-contender {
 .card-pick-open:hover {
   color: var(--foreground);
 }
+
+.resource-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.resource-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.resource-card-preview {
+  position: relative;
+  display: flex;
+  min-height: 144px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.resource-card-image {
+  width: 100%;
+  height: 144px;
+  object-fit: contain;
+}
+.resource-card-program {
+  font-family: monospace;
+  font-size: 36px;
+}
+.resource-card-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+}
+.resource-card-copy p {
+  margin: 0;
+}
+.resource-card-copy a,
+.resource-card-copy button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.resource-card-example {
+  width: 100%;
+  height: 220px;
+  border: 0;
+  pointer-events: none;
+}
+
+.resource-card-summary {
+  display: flex;
+  align-self: stretch;
+  flex-direction: column;
+  gap: 10px;
+  margin: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  overflow-wrap: anywhere;
+}
+.resource-card-summary-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.resource-card-summary strong {
+  color: var(--foreground);
+  font-size: 14px;
+}
+.resource-card-summary p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.resource-card:has(.resource-card-summary) .resource-card-repeat {
+  display: none;
+}
+
+.resource-card-summary dl {
+  margin: 0;
+}
+.resource-card-summary dt {
+  font-weight: 600;
+}
+.resource-card-summary dd {
+  margin: 0 0 0.65rem;
+}

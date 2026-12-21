@@ -308,3 +308,37 @@ If delivery cannot be confirmed, Nod keeps the draft and checks its status for s
 - [Workspace and files](/use/workspace/)
 - [Telegram and WhatsApp](/use/channels/)
 - [Approvals and the trust check](/trust/approvals/)
+
+## App, widget and program cards
+
+A discovered resource can appear as a card with its name, purpose, source and an **Open** link.
+Publisher screenshots appear as **Published template preview**, after a current access check.
+They show the published template, not live widget state. Supported Work and built-in templates
+show **Template preview · example data**, rendered in a non-interactive sandbox with scripts and
+network access disabled, including static charts from example data. Existing image artifacts are
+labelled **Static preview**. When access is confirmed but no image or example is published, the
+card shows its existing title, purpose and source as **Reference summary · no published image**.
+Headless program summaries use a program symbol. Access failures, malformed preview responses
+and source outages still say **Preview unavailable**. Opening follows the returned
+reference. InferLab references recheck your current Space access before opening, including local
+destinations. If access has ended or the destination is unavailable, the card reports the failure. A card without an opening reference has no Open action.
+
+Built-in widgets and unbound Work widgets offer **Open template**. This opens the current
+published details after another permission check. Published Work and built-in templates open the
+shared InferLab template page, with example previews where available and record selection when
+needed. Published Work views are read-only. Built-in views use their existing widget renderer and
+retain its owner actions; opening itself only reads data. Space-level widgets need no record
+selection. Published InferOS templates open their native template page.
+
+When an InferOS Gatekeeper returns a pending action, a card can offer **Review in InferOS**.
+It checks that the action still has a pending outcome and opens the configured native workspace.
+The native screen shows whether it needs approval or is already running. You review and approve there. A completed, failed or unavailable action cannot be reopened as
+a pending native action from this card.
+
+These cards do not run programs or grant approval. Local actions requiring approval continue to
+use the separate approval card, bound to the exact action and arguments. Template previews use the registered publisher screenshot or a server-rendered example through InferLab. Cards never fetch
+images from model-supplied destination URLs. A reference summary describes the saved reference; it does not invent inputs, capabilities, a screenshot or approval.
+
+When a reply lists several app or widget references, each keeps its preview and its own Open or Review action.
+
+Summary previews label Purpose, Inputs and Capabilities separately. Published Work template summaries use the source’s declared inputs and capabilities. These declarations describe the template; they do not grant permission to execute actions. When the source has not published input or capability details, the card says “Not published.” A summary does not authorize execution.
