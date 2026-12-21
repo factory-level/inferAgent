@@ -26,8 +26,11 @@ holding a sign-in `token` instead still works until that sign-in ends. The integ
 reads this from its private `.dev/inferagent/gatekeeper.json` (mode 0600). Never commit this file.
 
 The native Gadget source is `src/providers/inferos/gadget-source.ts`: bind `INFERLAB` and
-`INFERCRM` to explicitly selected native Gatekeepers. The adapter exposes discovery, calls and
-existing-action results; approval remains in inferOS. Writes return pending until approved.
+`INFERCRM` to explicitly selected native Gatekeepers. Bind `INFERCRM` to inferOS's own InferCRM
+Gatekeeper (`custom-gatekeepers/gatekeeper-infercrm`), connected to one InferCRM Space through
+InferLab's Connected apps; it reads as the person who connected it, and its tools are named by
+inferCRM's own operations (`companies.list`, `deals.byId`, ...). The adapter exposes discovery,
+calls and existing-action results; approval remains in inferOS. Writes return pending until approved.
 A timeout is not proof a write failed and must not trigger an automatic retry. Native Stop ends
 waiting; it does not cancel an action already delegated to inferOS. Reject that action there.
 Calls require a live, centrally admitted native owner session. This local single-owner bridge
