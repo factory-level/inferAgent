@@ -1,7 +1,7 @@
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { newWebSocketRpcSession, type RpcTarget, type RpcStub } from 'capnweb';
 import { z } from 'zod';
-import type { GatekeeperTools } from '../../ports/gatekeeper.ts';
+import type { GatekeeperCallOrigin, GatekeeperTools } from '../../ports/gatekeeper.ts';
 import type { DiscoveredTool } from '../../ports/discovered.ts';
 
 const configSchema = z
@@ -36,7 +36,12 @@ const configSchema = z
 
 interface Bridge extends RpcTarget {
   listTools(connection: string): Promise<DiscoveredTool[]>;
-  callTool(connection: string, name: string, input: Record<string, unknown>): Promise<unknown>;
+  callTool(
+    connection: string,
+    name: string,
+    input: Record<string, unknown>,
+    origin?: GatekeeperCallOrigin,
+  ): Promise<unknown>;
   getActionResult(connection: string, id: number): Promise<unknown>;
 }
 interface Gadget extends RpcTarget {
@@ -141,7 +146,7 @@ export function createInferosGatekeeper(
         }),
       );
     },
-    async call(connectionId, name, input, signal) {
+    async call(connectionId, name, input, signal, origin) {
       const connection = z
         .enum(['inferlab', 'infercrm'])
         .parse(connectionId.replace(/^inferos:/, ''));
@@ -155,7 +160,7 @@ export function createInferosGatekeeper(
                 ),
               signal,
             )
-          : await use((bridge) => bridge.callTool(connection, name, input), signal);
+          : await use((bridge) => bridge.callTool(connection, name, input, origin), signal);
       return { result, approvalsUrl: `${config.origin}/workspace/${config.workspaceId}` };
     },
   };

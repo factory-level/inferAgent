@@ -36,7 +36,13 @@ export function createGatekeeperExecution(
       const at = capture?.current();
       at?.run.delegate(at.callId, { app: 'inferos', runtime: 'gatekeeper' });
       try {
-        const result = await tools!.call(request.connectionId, request.tool, request.input, signal);
+        const result = await tools!.call(
+          request.connectionId,
+          request.tool,
+          request.input,
+          signal,
+          at ? { runId: at.run.runId, callId: at.callId } : undefined,
+        );
         at?.run.delegated(at.callId, 'succeeded');
         return result;
       } catch (error) {
