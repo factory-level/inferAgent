@@ -12,14 +12,26 @@ const config = {
   gadgetId: 0,
 };
 function fixture() {
-  const state = { userId: config.userId, calls: 0, opened: 0, denied: false };
+  const state = {
+    userId: config.userId,
+    calls: 0,
+    opened: 0,
+    denied: false,
+    origins: [] as unknown[],
+  };
   class Bridge extends RpcTarget {
     async listTools(connection: string) {
       assert.ok(['inferlab', 'infercrm'].includes(connection));
       return [{ name: 'read_record', inputSchema: { type: 'object' } }];
     }
-    async callTool(connection: string, name: string, input: Record<string, unknown>) {
+    async callTool(
+      connection: string,
+      name: string,
+      input: Record<string, unknown>,
+      origin?: { runId: string; callId: string },
+    ) {
       state.calls++;
+      state.origins.push(origin);
       assert.equal(connection, 'infercrm');
       assert.equal(name, 'create_record');
       assert.deepEqual(input, { name: 'Synthetic' });
@@ -106,8 +118,16 @@ test('Gatekeeper bridge preserves pending and uncertain outcomes and never retri
     /Source access refused/,
   );
   assert.equal(state.calls, 2);
+  assert.deepEqual(state.origins, [undefined, undefined]);
   await assert.rejects(tools.call('inferos:another', 'create_record', {}, signal));
   assert.equal(state.calls, 2);
+});
+
+test('a call relays the agent run and tool call it belongs to', async () => {
+  const { tools, state } = fixture();
+  const origin = { runId: 'agent-run-1', callId: 'call-1' };
+  await tools.call('inferos:infercrm', 'create_record', { name: 'Synthetic' }, undefined, origin);
+  assert.deepEqual(state.origins, [origin]);
 });
 
 test('stopped work cannot open a Gatekeeper session', async () => {

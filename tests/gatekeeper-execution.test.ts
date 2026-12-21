@@ -32,6 +32,7 @@ test('native Gatekeeper approvals preserve exact inputs, recheck admission and e
     'crm_company_create',
     { name: 'Synthetic' },
     undefined,
+    undefined,
   ]);
   allowed = false;
   await assert.rejects(execution.execute(request), /revoked/);
@@ -45,6 +46,36 @@ test('native Gatekeeper approvals preserve exact inputs, recheck admission and e
     /fresh native approval/,
   );
   assert.equal(calls.length, 1);
+});
+
+test('a captured call relays its run and call to inferOS as a label, and still delegates', async () => {
+  const calls: unknown[][] = [];
+  const delegated: string[] = [];
+  const tools = {
+    managementUrl: 'http://localhost:37987',
+    servers: async () => [],
+    call: async (...args: unknown[]) => {
+      calls.push(args);
+      return { result: { status: 'ok' } };
+    },
+  };
+  const run = {
+    runId: 'agent-run-1',
+    delegate: () => undefined,
+    delegated: (callId: string, status: string) => delegated.push(`${callId}:${status}`),
+  };
+  const capture = { current: () => ({ run, callId: 'call-1' }) } as unknown as Parameters<
+    typeof createGatekeeperExecution
+  >[2];
+  const execution = createGatekeeperExecution(tools, async () => {}, capture);
+  const request = execution.prepare({
+    connectionId: 'inferos:infercrm',
+    tool: 'crm_read',
+    input: {},
+  });
+  await execution.execute(request);
+  assert.deepEqual(calls[0]!.at(-1), { runId: 'agent-run-1', callId: 'call-1' });
+  assert.deepEqual(delegated, ['call-1:succeeded']);
 });
 
 test(

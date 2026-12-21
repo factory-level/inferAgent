@@ -7,6 +7,9 @@ export class Gadget extends DurableObject {
     throw new Error('Connection is not granted to inferAgent.');
   }
   listTools(connection) { return this.#connection(connection).listTools(); }
-  callTool(connection, name, input) { return this.#connection(connection).callTool(name, input); }
+  callTool(connection, name, input, origin) {
+    const target = this.#connection(connection);
+    return connection === 'infercrm' && origin ? target.callTool(name, input, origin) : target.callTool(name, input);
+  }
   getActionResult(connection, id) { return this.#connection(connection).getActionResult(id); }
 }`;
