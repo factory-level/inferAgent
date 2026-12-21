@@ -1,5 +1,6 @@
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import { z } from 'zod';
+import { discoveryReferenceSchema, nativeApprovalReferenceSchema } from './discovery.ts';
 import { appPagePath, appPageUrl } from './app-links.ts';
 import { previewableUrl, publicActionUrl } from './link-preview.ts';
 
@@ -224,6 +225,21 @@ const itemsInput = z.strictObject({
     .array(
       z.strictObject({
         title: text(120).describe('Short scannable item name.'),
+        resource: z
+          .strictObject({
+            kind: z.enum(['app', 'widget', 'program']),
+            source: text(80),
+            reference: discoveryReferenceSchema.optional(),
+            approval: nativeApprovalReferenceSchema.optional(),
+          })
+          .refine(
+            (value) => !(value.reference && value.approval),
+            'Use an opening reference or a native approval reference, not both.',
+          )
+          .describe(
+            'A discovered app, widget or headless program. Use returned source metadata. When search_discovery returns a target, copy its type and id into reference; opening then rechecks access through InferLab. Do not invent a URL or handle. For a Gatekeeper result with status pending, approval may contain the actual connectionId and actionId. It opens native review, never approves or executes an action. Use an existing image artifact for a static preview when available.',
+          )
+          .optional(),
         sub: text(160)
           .describe('One concise subtitle line, e.g. neighbourhood · price tier.')
           .optional(),
@@ -538,7 +554,7 @@ const ownPage = (url: string) => !mapPage(url) && !searchPage(url);
 export function pictureSlots(value: Presentation | undefined): PictureSlot[] {
   if (value?.type === 'items')
     return value.items.map((item, index) => {
-      if (index >= 8) return null;
+      if (index >= 8 || item.resource) return null;
       if (typeof item.image === 'string') return { url: item.image, fallback: false };
       if (!item.image && item.url && !item.route && ownPage(item.url))
         return { url: item.url, fallback: true };
@@ -866,12 +882,18 @@ export const draftSendLabel = 'Send it';
 export function presentationChoices(value: Presentation) {
   if (value.type === 'compare') return pickLabels(value);
   if (value.type === 'draft' && value.status === 'draft') return [{ label: draftSendLabel }];
-  if (value.type === 'items' && value.items.length >= 2 && value.items.length <= 6)
+  if (
+    value.type === 'items' &&
+    !value.items.some((item) => item.resource) &&
+    value.items.length >= 2 &&
+    value.items.length <= 6
+  )
     return pickLabels(value);
   return [];
 }
 
 export function presentationPick(value: Presentation) {
+  if (value.type === 'items' && value.items.some((item) => item.resource)) return undefined;
   return (value.type === 'items' || value.type === 'compare') && value.pick
     ? { ...value.pick, choices: pickLabels(value) }
     : undefined;

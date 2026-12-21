@@ -1,5 +1,13 @@
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
-import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { appPagePath, appPages } from '../../shared/app-links';
 import {
   compareColumn,
@@ -9,8 +17,27 @@ import {
   mapTileSize,
   type Presentation,
 } from '../../shared/presentation';
+import {
+  discoveryOpeningSchema,
+  discoveryPreviewSchema,
+  type DiscoveryPreview,
+  type DiscoveryReference,
+  type DiscoveryTemplate,
+  type NativeApprovalReference,
+} from '../../shared/discovery';
+import { api } from '../lib/api';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from './ui';
 import { copyContent } from '../lib/clipboard';
-import { AlertCircle, Check, ChevronDown, Copy, ExternalLink, LockKeyhole, Send } from './icons';
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  LayoutGrid,
+  LockKeyhole,
+  Send,
+} from './icons';
 
 export interface CardPick {
   chosen: number[];
@@ -312,7 +339,249 @@ function Tiles({ visual }: { visual: Visual<'items'> }) {
   );
 }
 
+function ResourcePreview({ item }: { item: Item }) {
+  const [failed, setFailed] = useState(false);
+  const [preview, setPreview] = useState<DiscoveryPreview | null>(null);
+  const reference = item.resource?.reference;
+  const type = reference?.type;
+  const id = reference?.id;
+  useEffect(() => {
+    const controller = new AbortController();
+    if (type && id)
+      void api<unknown>(`/api/discovery/preview?${new URLSearchParams({ type, id })}`, {
+        signal: controller.signal,
+      })
+        .then((raw) => {
+          const result = discoveryPreviewSchema.safeParse(raw);
+          if (!controller.signal.aborted && result.success) setPreview(result.data);
+        })
+        .catch(() => {});
+    return () => controller.abort();
+  }, [type, id]);
+  const image = item.image && typeof item.image === 'object' ? item.image : null;
+  const summary =
+    (preview?.kind === 'unavailable' &&
+      ['not_supported', 'not_published'].includes(preview.reason)) ||
+    (!reference && item.resource?.kind === 'program');
+  return (
+    <div className="resource-card-preview">
+      {preview?.kind === 'html' ? (
+        <>
+          <iframe
+            title={`Example preview of ${item.title}`}
+            className="resource-card-example"
+            sandbox=""
+            referrerPolicy="no-referrer"
+            tabIndex={-1}
+            inert
+            srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer">${preview.html}`}
+          />
+          <span>{preview.label}</span>
+        </>
+      ) : (preview?.kind === 'image' || image) && !failed ? (
+        <>
+          <img
+            className="resource-card-image"
+            src={
+              preview?.kind === 'image'
+                ? `data:${preview.mimeType};base64,${preview.base64}`
+                : `/api/artifacts/${image!.artifactId}`
+            }
+            alt={preview ? `Preview of ${item.title}` : image!.alt}
+            loading="lazy"
+            onError={() => setFailed(true)}
+          />
+          <span>{preview ? 'Published template preview' : 'Static preview'}</span>
+        </>
+      ) : summary ? (
+        <figure className="resource-card-summary">
+          <div className="resource-card-summary-heading">
+            {item.resource?.kind === 'program' ? (
+              <span className="resource-card-program" aria-hidden="true">
+                &gt;_
+              </span>
+            ) : (
+              <LayoutGrid size={28} aria-hidden="true" />
+            )}
+            <span>
+              {item.resource?.kind === 'program' ? 'Headless program' : item.resource?.kind} ·{' '}
+              {item.resource?.source}
+            </span>
+          </div>
+          <strong>{item.title}</strong>
+          <dl>
+            <dt>Purpose</dt>
+            <dd>
+              {preview?.kind === 'unavailable' && preview.summary
+                ? preview.summary.purpose || item.sub || 'Not published'
+                : item.sub || 'Not published'}
+            </dd>
+            <dt>Inputs</dt>
+            <dd>
+              {preview?.kind === 'unavailable' && preview.summary
+                ? preview.summary.inputs.join(', ') || 'None required'
+                : 'Not published'}
+            </dd>
+            <dt>Capabilities</dt>
+            <dd>
+              {preview?.kind === 'unavailable' && preview.summary
+                ? preview.summary.capabilities.join(', ') || 'None declared'
+                : 'Not published'}
+            </dd>
+          </dl>
+          <figcaption>Reference summary · no published image</figcaption>
+        </figure>
+      ) : (
+        <>
+          {item.resource?.kind === 'program' ? (
+            <span className="resource-card-program" aria-hidden="true">
+              &gt;_
+            </span>
+          ) : (
+            <LayoutGrid size={36} aria-hidden="true" />
+          )}
+          <span>
+            {item.resource?.kind === 'program' ? 'Headless program' : 'Preview unavailable'}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ResourceOpen({
+  reference,
+  approval,
+  title,
+}: {
+  reference?: DiscoveryReference;
+  approval?: NativeApprovalReference;
+  title: string;
+}) {
+  const label = approval
+    ? 'Review in InferOS'
+    : reference?.type === 'widget_definition' || reference?.type === 'widget'
+      ? 'Open template'
+      : 'Open';
+  const pending = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [template, setTemplate] = useState<DiscoveryTemplate | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const open = async () => {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = discoveryOpeningSchema.parse(
+        await api<unknown>(
+          approval
+            ? `/api/gatekeeper/review?${new URLSearchParams({ connectionId: approval.connectionId, actionId: String(approval.actionId) })}`
+            : `/api/discovery/open?${new URLSearchParams(reference)}`,
+          {
+            signal: controller.signal,
+          },
+        ),
+      );
+      if (controller.signal.aborted) return;
+      if (result.kind === 'link') window.location.assign(result.href);
+      else if (result.kind === 'template') setTemplate(result);
+      else setError('This widget has no opening destination yet.');
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setError(cause instanceof Error ? cause.message : 'Opening failed.');
+    } finally {
+      if (!controller.signal.aborted) {
+        pending.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  return (
+    <>
+      <Button
+        size="sm"
+        type="button"
+        disabled={busy}
+        onClick={() => void open()}
+        aria-label={`${label} ${title}`}
+      >
+        {busy ? 'Opening…' : label} <ExternalLink size={14} aria-hidden="true" />
+      </Button>
+      {error && <p role="alert">{error}</p>}
+      <Dialog
+        open={template !== null}
+        onOpenChange={(open) => {
+          if (!open) setTemplate(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>{template?.title}</DialogTitle>
+          <DialogDescription>{template?.purpose}</DialogDescription>
+          <p>Widget template{template?.version == null ? '' : ` · version ${template.version}`}</p>
+          <p>This template has no selected record. Open a record in its application to use it.</p>
+          <Button onClick={() => setTemplate(null)}>Close</Button>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function ResourceCards({ visual }: { visual: Visual<'items'> }) {
+  return (
+    <ul className="resource-cards">
+      {visual.items.map((item, index) => (
+        <li key={index} className="resource-card">
+          <ResourcePreview
+            key={`${item.resource?.reference?.type}:${item.resource?.reference?.id}`}
+            item={item}
+          />
+          <div className="resource-card-copy">
+            <span className="card-sub resource-card-repeat">
+              {item.resource?.source} · {item.resource?.kind}
+            </span>
+            <strong className="resource-card-repeat">{item.title}</strong>
+            {item.sub && <p className="resource-card-repeat">{item.sub}</p>}
+            {item.detail && <p>{item.detail}</p>}
+            {item.resource?.reference || item.resource?.approval ? (
+              <ResourceOpen
+                key={JSON.stringify(item.resource.reference ?? item.resource.approval)}
+                reference={item.resource.reference}
+                approval={item.resource.approval}
+                title={item.title}
+              />
+            ) : item.url ? (
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+                aria-label={`Open ${item.title}`}
+              >
+                Open <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            ) : (
+              <span className="card-sub">Opening reference unavailable</span>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Items({ visual }: { visual: Visual<'items'> }) {
+  if (visual.items.every((item) => item.resource)) return <ResourceCards visual={visual} />;
+  if (visual.items.some((item) => item.resource))
+    return (
+      <>
+        {visual.items.map((item, index) => (
+          <Items key={index} visual={{ ...visual, items: [item] }} />
+        ))}
+      </>
+    );
   const count = visual.items.length;
   const simple = visual.items.every(
     (item) =>
