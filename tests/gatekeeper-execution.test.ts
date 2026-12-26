@@ -1,7 +1,237 @@
 // Modified by InferLab for the inferAgent local fork, 2026-11-29.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import type { AddressSession, AddressTask } from '../src/ports/personal-address.ts';
 import { createGatekeeperExecution } from '../src/server/gatekeeper-execution.ts';
+import { createPersonalAddressServer } from '../src/server/personal-address.ts';
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test(
+  'a personal native server binds the task, joins child evidence and cancels an outstanding tool',
+  { timeout: 45000 },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'personal-gatekeeper-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const binding = {
+      bindingId: randomUUID(),
+      bindingGeneration: 1,
+      principalId: randomUUID(),
+      companyId: randomUUID(),
+      spaceId: randomUUID(),
+      environment: 'local' as const,
+      connectionId: randomUUID(),
+      generation: 2,
+    };
+    const server = await createPersonalAddressServer({
+      binding,
+      directory,
+      signal: AbortSignal.timeout(25000),
+    });
+    t.after(() => server.close());
+    const task = (): AddressTask => ({
+      ...binding,
+      sessionId: randomUUID(),
+      turnId: randomUUID(),
+      runId: randomUUID(),
+      taskId: randomUUID(),
+      parentRunId: randomUUID(),
+      parentCallId: randomUUID(),
+      expiresAt: new Date(Date.now() + 30000).toISOString(),
+      question: 'Who is the primary contact for this visit?',
+      input: { query: 'scheduled site', contactId: 'untrusted' },
+      reads: ['location.resolve', 'visit.read', 'crm.company.read', 'crm.contact.read'],
+    });
+    let allowed = true;
+    let missingPrimary = false;
+    let invalid: 'call' | 'location' | 'company' | 'revision' | 'route' | undefined;
+    let reads = 0;
+    const session: AddressSession = {
+      signal: new AbortController().signal,
+      async authorize() {
+        if (!allowed) throw new Error('revoked');
+      },
+      async read({ input, ...call }) {
+        reads++;
+        const values = {
+          'location.resolve': { site: { id: 'site', revision: 'site-rev', projectId: 'project' } },
+          'visit.read': {
+            id: 'visit',
+            locationId: invalid === 'location' ? 'other' : 'site',
+            revision: 1,
+            locationRevision: invalid === 'revision' ? 'old-site-rev' : 'site-rev',
+            projectId: 'project',
+            plannedStart: '2026-12-30T12:30:00Z',
+          },
+          'roads.read': { networkId: 'roads', revision: 2 },
+          'knowledge.read': { sectionId: 'procedure', revision: 1 },
+          'route.compute': {
+            networkId: 'roads',
+            roadRevision: invalid === 'route' ? 1 : 2,
+            locationId: 'site',
+            visitId: 'visit',
+            visitRevision: 1,
+            appointment: '2026-12-30T12:30:00Z',
+          },
+          'crm.company.read': {
+            instanceId: 'crm',
+            crmCompanyId: 'company',
+            revision: 1,
+            relationshipRevision: 2,
+            primaryContactId: missingPrimary ? null : 'primary',
+          },
+          'crm.contact.read': {
+            instanceId: 'crm',
+            crmCompanyId: invalid === 'company' ? 'other' : 'company',
+            revision: 1,
+            companyRevision: 1,
+            relationshipRevision: 2,
+            contactId: 'primary',
+            displayName: 'Synthetic',
+          },
+        };
+        if (call.operation === 'crm.company.read')
+          assert.deepEqual(input, { locationId: 'site', visitId: 'visit' });
+        if (call.operation === 'crm.contact.read')
+          assert.deepEqual(input, {
+            locationId: 'site',
+            visitId: 'visit',
+            relationshipRevision: 2,
+          });
+        return {
+          ...call,
+          callId: invalid === 'call' ? randomUUID() : call.callId,
+          decisionId: randomUUID(),
+          readAt: new Date().toISOString(),
+          revision: 1,
+          value: values[call.operation as keyof typeof values],
+        };
+      },
+    };
+    await assert.rejects(server.run({ ...task(), principalId: randomUUID() }, session));
+    await assert.rejects(server.run({ ...task(), bindingGeneration: 2 }, session));
+    await assert.rejects(server.run({ ...task(), reads: ['visit.reschedule' as never] }, session));
+    await assert.rejects(server.run({ ...task(), expiresAt: new Date(0).toISOString() }, session));
+    allowed = false;
+    await assert.rejects(server.run(task(), session), /revoked/);
+    assert.equal(reads, 0);
+    allowed = true;
+    for (invalid of ['call', 'location', 'company', 'revision'] as const) {
+      await assert.rejects(server.run(task(), session), { code: 'invalid_result' });
+    }
+    const route: AddressTask = {
+      ...task(),
+      reads: ['location.resolve', 'visit.read', 'roads.read', 'route.compute'],
+    };
+    invalid = 'route';
+    await assert.rejects(server.run(route, session), { code: 'invalid_result' });
+    invalid = undefined;
+    const trip = await server.run(
+      { ...route, taskId: randomUUID(), turnId: randomUUID(), runId: randomUUID() },
+      session,
+    );
+    assert.equal(trip.children.length, 4);
+    const withOutage = (
+      operation: string,
+      overrides: Record<string, unknown> = {},
+    ): AddressSession => ({
+      ...session,
+      async read(call) {
+        if (call.operation !== operation) return session.read(call);
+        return {
+          operation,
+          taskId: call.taskId,
+          runId: call.runId,
+          callId: call.callId,
+          decisionId: randomUUID(),
+          readAt: new Date().toISOString(),
+          unavailable: true,
+          reason: 'source_error',
+          ...overrides,
+        };
+      },
+    });
+    for (const outage of [
+      'roads.read',
+      'route.compute',
+      'crm.contact.read',
+      'knowledge.read',
+    ] as const) {
+      const plan: AddressTask = {
+        ...task(),
+        reads: [...route.reads, 'knowledge.read', 'crm.company.read', 'crm.contact.read'],
+      };
+      const result = await server.run(plan, withOutage(outage));
+      const child = result.children.find((item) => item.operation === outage);
+      assert.ok(
+        child && 'unavailable' in child && child.unavailable && child.reason === 'source_error',
+      );
+      assert.ok(!('denied' in child) && !('revision' in child));
+      assert.equal(child.taskId, plan.taskId);
+      assert.equal(child.runId, plan.runId);
+      assert(!Object.hasOwn(result.values, outage));
+      assert(Object.hasOwn(result.values, 'visit.read'));
+      assert(Object.hasOwn(result.values, 'crm.company.read'));
+      assert.equal(Object.hasOwn(result.values, 'crm.contact.read'), outage !== 'crm.contact.read');
+      assert.equal(
+        result.children.some((item) => item.operation === 'route.compute'),
+        outage !== 'roads.read',
+      );
+    }
+    for (const invalidSession of [
+      withOutage('visit.read'),
+      withOutage('crm.contact.read', { denied: true }),
+      withOutage('crm.contact.read', { reason: 'authority_error' }),
+      withOutage('crm.contact.read', { revision: 'forged', value: {} }),
+      withOutage('crm.contact.read', { callId: randomUUID() }),
+    ])
+      await assert.rejects(server.run(task(), invalidSession), { code: 'invalid_result' });
+    missingPrimary = true;
+    const unresolved = await server.run(task(), session);
+    assert.equal(unresolved.children.length, 3);
+    assert(!Object.hasOwn(unresolved.values, 'crm.contact.read'));
+    missingPrimary = false;
+    const stopped = new AbortController();
+    const started = deferred();
+    const delayed = deferred();
+    const pending = server.run(task(), {
+      ...session,
+      signal: stopped.signal,
+      async read(call) {
+        started.resolve();
+        await delayed.promise;
+        return session.read(call);
+      },
+    });
+    await started.promise;
+    stopped.abort();
+    await assert.rejects(pending);
+    delayed.resolve();
+    await server.health();
+    const selected = task();
+    const result = await server.run(selected, session);
+    assert.equal(result.taskId, selected.taskId);
+    assert.deepEqual(
+      result.children.map((c) => c.operation),
+      selected.reads,
+    );
+    assert.equal(new Set(result.children.map((c) => c.callId)).size, 4);
+    assert.ok(
+      result.children.every((c) => c.runId === selected.runId && c.taskId === selected.taskId),
+    );
+    assert.equal((result.values['crm.contact.read'] as { contactId: string }).contactId, 'primary');
+  },
+);
 
 test('native Gatekeeper approvals preserve exact inputs, recheck admission and expire across restart', async () => {
   let allowed = true;
