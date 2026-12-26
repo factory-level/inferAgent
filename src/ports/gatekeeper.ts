@@ -12,6 +12,7 @@ export interface GatekeeperCallOrigin {
 
 export interface GatekeeperTools {
   managementUrl: string;
+  connectionsUrl?: string;
   servers(signal?: AbortSignal): Promise<ConnectedMcpServer[]>;
   call(
     connectionId: string,

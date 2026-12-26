@@ -306,6 +306,9 @@ export function Sidebar({
             {unreadBadge}
             {statusDot}
           </span>
+          <span className="mobile-brand-name" aria-hidden="true">
+            inferAgent
+          </span>
         </a>
         <div className="mobile-toolbar-actions" ref={actionsRef} />
         <button

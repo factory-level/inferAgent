@@ -38,13 +38,13 @@ export function Tooltip({
   const hovered = useRef(false);
   const panelHovered = useRef(false);
   const dismissed = useRef(false);
-  const [open, setOpen] = useState(false);
-  const visible = forceOpen || open;
+  const [portal, setPortal] = useState<Element | null>(null);
+  const visible = forceOpen || portal !== null;
   const hide = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = undefined;
     panelHovered.current = false;
-    setOpen(false);
+    setPortal(null);
   }, []);
   useLayoutEffect(() => {
     if (!forceOpen) return;
@@ -90,7 +90,7 @@ export function Tooltip({
         return;
       dismissActive?.();
       dismissActive = hide;
-      setOpen(true);
+      setPortal(element.closest('[data-tooltip-host]') ?? document.body);
     }, wait);
   }
   function leave() {
@@ -112,7 +112,9 @@ export function Tooltip({
   useEffect(() => {
     if (!visible) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') dismiss();
+      if (event.key !== 'Escape' || event.isComposing) return;
+      if (portal && portal !== document.body) event.preventDefault();
+      dismiss();
     };
     const scroll = (event: Event) => {
       if (!(event.target instanceof Node) || !panel.current?.contains(event.target)) hide();
@@ -128,7 +130,7 @@ export function Tooltip({
       window.removeEventListener('blur', hide);
       if (dismissActive === hide) dismissActive = undefined;
     };
-  }, [visible, hide]);
+  }, [visible, portal, hide]);
   useLayoutEffect(() => {
     const trigger = anchor.current;
     const element = panel.current;
@@ -287,7 +289,7 @@ export function Tooltip({
             <span className="tooltip-label">{content}</span>
             {shortcut && <kbd>{shortcut}</kbd>}
           </div>,
-          document.body,
+          portal ?? document.body,
         )}
     </>
   );

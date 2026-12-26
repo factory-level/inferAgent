@@ -61,6 +61,12 @@ export function isSettingsPage(path: string) {
   return settingsSections.some((section) => section.path === path);
 }
 
+function revealCategory(button: HTMLButtonElement | null) {
+  const row = button?.parentElement;
+  if (button && row && row.scrollWidth > row.clientWidth)
+    button.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
+}
+
 export function AccountSettings({
   account,
   open,
@@ -94,6 +100,7 @@ export function AccountSettings({
   const [privacyError, setPrivacyError] = useState('');
   const [removing, setRemoving] = useState(false);
   const content = useRef<HTMLDivElement>(null);
+  const activeCategory = useRef<HTMLButtonElement>(null);
   const jumped = useRef<{ target: string; top: number } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
@@ -254,6 +261,13 @@ export function AccountSettings({
       for (const name of events) settings.removeEventListener(name, release, { capture: true });
     };
   }, [open]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const reveal = () => revealCategory(activeCategory.current);
+    reveal();
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
+  }, [open, section]);
   useEffect(() => {
     if (!open) return;
     const key = `${openRequest}:${section}`;
@@ -330,12 +344,13 @@ export function AccountSettings({
     <SettingsDraftContext.Provider value={register}>
       <section
         className="account-settings settings-page"
+        data-tooltip-host
         hidden={!open}
         aria-labelledby={`${id}-heading`}
       >
         {open && (
           <>
-            <aside className="settings-sidebar">
+            <div className="settings-sidebar">
               <header>
                 <h1 id={`${id}-heading`} ref={title} tabIndex={-1}>
                   Settings
@@ -368,7 +383,12 @@ export function AccountSettings({
                   <button
                     key={key}
                     type="button"
+                    ref={section === key ? activeCategory : undefined}
                     className="settings-nav-item"
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(':focus-visible'))
+                        revealCategory(event.currentTarget);
+                    }}
                     aria-current={section === key ? 'location' : undefined}
                     onClick={() => {
                       jump(key, true);
@@ -387,13 +407,13 @@ export function AccountSettings({
                 className="settings-back"
                 variant="ghost"
                 onClick={() => requestExit(() => onOpenChange(false))}
-                title="Back"
-                shortcut="Esc"
+                aria-keyshortcuts="Escape"
               >
                 <ArrowLeft size={18} aria-hidden="true" />
                 Back
+                <kbd aria-hidden="true">Esc</kbd>
               </Button>
-            </aside>
+            </div>
             <div className="settings-main">
               <div className="settings-scroll" ref={content} onScroll={trackScroll}>
                 <div className="account-settings-body">

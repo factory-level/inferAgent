@@ -247,12 +247,10 @@
 @container account-settings (max-width: 380px) {
   .voice-settings .voice-settings-choice,
   .voice-microphone-control {
-    width: min(190px, 64%);
+    width: 100%;
   }
   .voice-settings .account-preference-row {
     gap: 10px;
-  }
-  .voice-spoken-row {
     flex-wrap: wrap;
   }
   .voice-spoken-row .voice-reply-options {

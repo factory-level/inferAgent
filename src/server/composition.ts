@@ -3587,7 +3587,7 @@ async function initializeApplication(
     configuration: () => {
       const alternative = alternativeModel(adapters.models);
       return configuration({
-        gatekeeperUrl: adapters.gatekeeper?.managementUrl,
+        gatekeeperUrl: adapters.gatekeeper?.connectionsUrl ?? adapters.gatekeeper?.managementUrl,
         provider: adapters.model.provider,
         model: adapters.model.name,
         llmReady: adapters.model.configured,
@@ -3662,6 +3662,7 @@ async function initializeApplication(
     onboardingMissing: async () => (adapters.model.configured ? null : 'brain'),
     traces: adapters.traces?.available ?? false,
     onTraces: (enabled) => adapters.traces?.configure({ enabled }),
+    externalApps,
     updatesEmail: onboardingProfile.available,
   }).register(app);
   ledger.registerRoutes(app);
