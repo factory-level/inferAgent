@@ -13,6 +13,18 @@ To change topics, type your new request in this conversation. There is no **New 
 
 Nod follows your latest clear message's language, spoken or typed, including questions, confirmations and connection instructions. This covers tasks too: a task you started in one language reports in the language of your latest message. Answers to approval cards don't count. When your latest message is too short to tell, Nod keeps the language it last used. An explicit language request takes precedence. Your email, websites and other data never set it, and before you've written anything, such as at the start of setup, Nod writes in English. Asking for an email or document in a different language applies to that output; a neutral acknowledgement such as "OK" keeps the preceding language. What Nod reads on websites, in email and in documents comes back translated. It keeps the original wording only in quotes, such as a menu or button name you need to find, with a short translation when the meaning isn't clear. Voice, region, date format and time zone are separate preferences.
 
+## Start in inferAgent
+
+If your workspace uses inferAgent, open **inferAgent** in inferlab. Choose a suggested task to add it to your draft. You can edit the text before you select **Send message**.
+
+Select **Open inferAgent** for the full conversation. In that window, selecting an idea marked **Send** submits the request immediately. To change the wording first, type your own message. **Repeats** identifies a suggestion for recurring work.
+
+On a phone, open **Navigation menu** to find **Scheduled**, **Connections**, **Channels**, **Usage** and **Vault**. On a larger screen, use the sidebar.
+
+In **Settings**, swipe the category row on a narrow screen to see more sections. As you scroll through the settings, the current category stays in view. Press Tab or Shift+Tab to move between the category buttons. If a tip is open on a memory filter, press Escape to dismiss the tip and keep your place in Settings.
+
+In **Connections**, select **Manage connections in inferOS** to open the app’s connected resources in a new tab.
+
 ## Send a message
 
 Type in the message box and press Enter. Press Shift+Enter for a new line. On a phone, or a tablet without a trackpad, Return adds a new line, and the send button sends. On an iPad with a keyboard, Command+Return also sends.
@@ -80,7 +92,9 @@ Each visual appears as a single preview. Hover over it or focus it with the keyb
 
 When the file panel has more than one file, select the filename at the top to switch files. You can also use the previous and next buttons.
 
-When nod suggests apps to connect, it lists up to three below its message, each with a **Connect** button. Connect starts sign-in right there in the chat, the same as the email step in onboarding. If the app list fails to load, select **Try again** below the message. If catalog access is unavailable, select **Open Apps** to see the available connections. In Telegram and WhatsApp, nod names the apps to connect in [Apps](/connect/apps/) instead.
+If inferOS manages your connections, use **Connections** to see the available services. **Manage connections in inferOS** opens Gatekeepers, where you can review access. This link appears when your administrator has configured it.
+
+In a setup with direct app connections, when Nod suggests apps to connect, it lists up to three below its message, each with a **Connect** button. Connect starts sign-in right there in the chat, the same as the email step in onboarding. If the app list fails to load, select **Try again** below the message. If catalog access is unavailable, select **Open Apps** to see the available connections. In Telegram and WhatsApp, nod names the apps to connect in [Apps](/connect/apps/) instead.
 
 When you ask for flights, Nod searches Google Flights, usually within seconds, and shows its picks as a list, one row per itinerary with its times, route, connections and price, and the recommended option marked. Prices are totals for all travellers, before bags and seat fees. A price marked ≤ is an upper bound: Google listed no family fares, so children and infants were priced as adults. Nod books in the browser when you ask it to.
 

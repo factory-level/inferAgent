@@ -219,106 +219,112 @@ function ConnectionSetup() {
             void connect();
           }}
         >
-          <div className="server-brand">
-            <img src="./favicon.svg" alt="" width="32" height="32" />
-            inferAgent
+          <div className="server-intro">
+            <div className="server-brand">
+              <img src="./favicon.svg" alt="" width="32" height="32" />
+              inferAgent
+            </div>
+            <h1>Connect to your server</h1>
+            <p>
+              Run inferAgent on a computer you host. All connected devices share the same chats,
+              files and connected apps.
+            </p>
+            <details className="server-modes">
+              <summary>How does this differ from running locally?</summary>
+              <p>
+                On this computer, tasks run only while inferAgent is open and the computer is awake.
+                A server, such as a cloud VM or a Mac mini, can keep working when this computer
+                sleeps.
+              </p>
+            </details>
           </div>
-          <h1>Connect to your server</h1>
-          <p>
-            Run inferAgent on a computer you host. All connected devices share the same chats, files
-            and connected apps.
-          </p>
-          <details className="server-modes">
-            <summary>How does this differ from running locally?</summary>
-            <p>
-              On this computer, tasks run only while inferAgent is open and the computer is awake. A
-              server, such as a cloud VM or a Mac mini, can keep working when this computer sleeps.
+          <div className="server-fields">
+            <label htmlFor="server-address">Server address</label>
+            <input
+              id="server-address"
+              type="url"
+              placeholder="https://agent.example.com"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              autoComplete="url"
+              spellCheck={false}
+              required
+              disabled={busy || loading}
+              aria-describedby="server-address-help"
+            />
+            <p id="server-address-help" className="server-help">
+              Enter the HTTPS address of your inferAgent server.
             </p>
-          </details>
-          <label htmlFor="server-address">Server address</label>
-          <input
-            id="server-address"
-            type="url"
-            placeholder="https://agent.example.com"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            autoComplete="url"
-            spellCheck={false}
-            required
-            disabled={busy || loading}
-            aria-describedby="server-address-help"
-          />
-          <p id="server-address-help" className="server-help">
-            Enter the HTTPS address of your inferAgent server.
-          </p>
-          <details className="tunnel-help">
-            <summary>Using an SSH tunnel?</summary>
-            <p>
-              Use the tunnel’s local port, for example http://localhost:4310 with the default port.
+            <details className="tunnel-help">
+              <summary>Using an SSH tunnel?</summary>
+              <p>
+                Use the tunnel’s local port, for example http://localhost:4310 with the default
+                port.
+              </p>
+            </details>
+            <label htmlFor="server-token">Authentication token</label>
+            <PasswordInput
+              id="server-token"
+              revealLabel="authentication token"
+              type="password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              required
+              disabled={busy || loading}
+              aria-describedby="server-token-help"
+            />
+            <p id="server-token-help" className="server-help">
+              Find NOD_AUTH_TOKEN in the server’s .env file. inferAgent saves it in this computer’s
+              secure storage.
             </p>
-          </details>
-          <label htmlFor="server-token">Authentication token</label>
-          <PasswordInput
-            id="server-token"
-            revealLabel="authentication token"
-            type="password"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            required
-            disabled={busy || loading}
-            aria-describedby="server-token-help"
-          />
-          <p id="server-token-help" className="server-help">
-            Find NOD_AUTH_TOKEN in the server’s .env file. inferAgent saves it in this computer’s
-            secure storage.
-          </p>
-          <p className="server-consequence">Your local chats and files stay on this computer.</p>
-          {error && (
-            <p className="server-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button
-            className="server-connect"
-            type="submit"
-            disabled={busy || loading}
-            aria-live="polite"
-          >
-            {loading ? 'Loading connection…' : busy ? 'Connecting…' : 'Connect and restart app'}
-          </button>
-          <details className="server-modes">
-            <summary>Hosting and switching back</summary>
-            <p>
-              <a className="ob-link" href={selfHostGuide} target="_blank" rel="noreferrer">
-                Host your own server
-              </a>{' '}
-              or{' '}
-              <a className="ob-link" href={cloudGuide} target="_blank" rel="noreferrer">
-                run inferAgent on a cloud VM
-              </a>
-              .
-            </p>
-            <p>
-              {connected
-                ? 'Choose “Use this computer” to return to your local assistant, chats and files.'
-                : 'To switch back, open Replay onboarding… and choose Change server, then Use this computer.'}
-            </p>
-          </details>
-          <div className="server-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void desktop?.closeConnectionSettings()}
-            >
-              Back
-            </button>
-            {connected && (
-              <button type="button" disabled={busy || loading} onClick={() => void connect(true)}>
-                Use this computer
-              </button>
+            <p className="server-consequence">Your local chats and files stay on this computer.</p>
+            {error && (
+              <p className="server-error" role="alert">
+                {error}
+              </p>
             )}
+            <button
+              className="server-connect"
+              type="submit"
+              disabled={busy || loading}
+              aria-live="polite"
+            >
+              {loading ? 'Loading connection…' : busy ? 'Connecting…' : 'Connect and restart app'}
+            </button>
+            <details className="server-modes">
+              <summary>Hosting and switching back</summary>
+              <p>
+                <a className="ob-link" href={selfHostGuide} target="_blank" rel="noreferrer">
+                  Host your own server
+                </a>{' '}
+                or{' '}
+                <a className="ob-link" href={cloudGuide} target="_blank" rel="noreferrer">
+                  run inferAgent on a cloud VM
+                </a>
+                .
+              </p>
+              <p>
+                {connected
+                  ? 'Choose “Use this computer” to return to your local assistant, chats and files.'
+                  : 'To switch back, open Replay onboarding… and choose Change server, then Use this computer.'}
+              </p>
+            </details>
+            <div className="server-actions">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void desktop?.closeConnectionSettings()}
+              >
+                Back
+              </button>
+              {connected && (
+                <button type="button" disabled={busy || loading} onClick={() => void connect(true)}>
+                  Use this computer
+                </button>
+              )}
+            </div>
           </div>
         </form>
       </main>

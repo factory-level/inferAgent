@@ -17,6 +17,7 @@ import { Button, Notice } from './components/ui';
 import { ChatSkeleton } from './components/startup';
 import { SetupProgress } from './components/setup-progress';
 import { ServerAccess } from './components/server-access';
+import { ExternalApps } from './components/external-apps';
 import { Sidebar } from './components/sidebar';
 import { DesktopToolbar } from './components/desktop-toolbar';
 import { ComputerNotice } from './components/computer-notice';
@@ -115,7 +116,7 @@ function Workspace({
   useBrowserNotifications(session.user!.id, state);
   useSavedDateFormat();
   useBrowserTimeZone();
-  const [collapsed, setCollapsed] = useState(() => readUiPreference('nod.sidebar') !== 'expanded');
+  const [collapsed, setCollapsed] = useState(() => readUiPreference('nod.sidebar') === 'collapsed');
   const [toolbarActions, setToolbarActions] = useState<HTMLDivElement | null>(null);
   const [mobileActions, setMobileActions] = useState<HTMLDivElement | null>(null);
   const [mobileHeader, setMobileHeader] = useState(
@@ -181,8 +182,6 @@ function Workspace({
       '/api/trust',
       '/api/tasks',
       '/api/schedules',
-      '/api/apps',
-      '/api/apps/catalog',
       '/api/memory',
     ]);
   }, []);
@@ -286,7 +285,6 @@ function Workspace({
             {preparedWorkId(path) && <PreparedWork key={path} id={preparedWorkId(path)!} />}
             {settings}
             {!settingsPage(path) &&
-              path !== '/apps' &&
               !preparedWorkId(path) &&
               !sidebarItems.some((item) => item.path === path) && (
                 <div className="empty-state">
@@ -632,7 +630,6 @@ function AccountApp({
           ? '/'
           : (secure && (path !== '/browser' || session.capabilities.developer)) ||
               settingsPage(path) ||
-              path === '/apps' ||
               sidebarItems.some((item) => item.path === path) ||
               preparedWorkId(path)
             ? path
@@ -672,7 +669,7 @@ function AccountApp({
       </main>
     );
   const key = `${session.user.id}:${sessionState.epoch}`;
-  return (
+  const content = (
     <AuthenticatedApp
       key={key}
       path={path === '/onboarding' && !replayingOnboarding(path) ? '/' : path}
@@ -682,6 +679,11 @@ function AccountApp({
       feedbackRequest={feedbackRequest}
       onFeedbackHandled={onFeedbackHandled}
     />
+  );
+  return session.capabilities.externalApps === true ? (
+    <ExternalApps key={key}>{content}</ExternalApps>
+  ) : (
+    content
   );
 }
 

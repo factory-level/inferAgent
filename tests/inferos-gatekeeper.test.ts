@@ -146,6 +146,15 @@ test('Gatekeeper management preserves the bound central Space and native workspa
     `${config.origin}/workspace/${config.workspaceId}?space=${spaceId}`,
   );
   assert.equal(tools?.managementUrl.includes(config.token), false);
+  assert.equal(
+    tools?.connectionsUrl,
+    `${tools?.managementUrl}&w=${config.gadgetId}&showConnections=true`,
+  );
+  const direct = createInferosGatekeeper(JSON.stringify({ ...config, gadgetId: 42 }));
+  assert.equal(
+    direct?.connectionsUrl,
+    `${config.origin}/workspace/${config.workspaceId}?w=42&showConnections=true`,
+  );
   assert.throws(() => createInferosGatekeeper(JSON.stringify({ ...config, spaceId: 'foreign' })));
 });
 
@@ -188,6 +197,7 @@ test('a connection key reaches the Gadget directly, without a sign-in session', 
   assert.deepEqual(presented, [key, key]);
   assert.equal(JSON.stringify(await tools.servers()).includes(key), false);
   assert.equal(tools.managementUrl.includes(key), false);
+  assert.equal(tools.connectionsUrl?.includes(key), false);
 
   // A key that opens another Gadget or person lists nothing.
   reaches = { ...reaches, gadgetId: config.gadgetId + 1 };

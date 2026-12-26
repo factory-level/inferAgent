@@ -335,3 +335,9 @@
     width: 100%;
   }
 }
+
+.channels-page .connect-row-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}

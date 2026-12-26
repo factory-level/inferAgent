@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" fill="none">
+<title>Hot air balloons over rolling hills</title>
+<defs>
+ <linearGradient id="air" x2="0" y2="1"><stop stop-color="#FF917D"/><stop offset=".35" stop-color="#FFD1A4"/><stop offset=".75" stop-color="#FFF1CF"/></linearGradient>
+ <linearGradient id="haze" x2=".3" y2="1"><stop stop-color="#C76998"/><stop offset="1" stop-color="#F29790"/></linearGradient>
+ <linearGradient id="peach" x2=".8" y2=".3"><stop stop-color="#FFC65B"/><stop offset="1" stop-color="#D73854"/></linearGradient>
+ <linearGradient id="field" x2="0" y2="1"><stop stop-color="#FAA654"/><stop offset="1" stop-color="#D52F5F"/></linearGradient>
+ <linearGradient id="slope" x2="0" y2="1"><stop stop-color="#D2495E"/><stop offset="1" stop-color="#8B3065"/></linearGradient>
+ <g id="hot">
+  <path d="m-12 26 4 18h16l4-18" stroke="#553251" stroke-width="2"/>
+  <path fill="#7C3554" d="M-11 39h22l-2 11H-9Z"/>
+  <path fill="url(#peach)" d="M-12 31C-20 11-66-13-64-59c3-78 125-76 128 0 2 44-44 70-52 90Z"/>
+  <path fill="#FFF7D7" d="M-5 30c-4-31-28-57-25-95 2-34 14-48 28-53-11 8-13 46-9 73l10 75Zm10 0C13 2 65-87 7-118 39-109 51-80 47-54 44-24 22 4 9 30Z"/>
+  <path fill="#FFF" opacity=".25" d="M-60-65c6-30 27-48 50-51-31 9-40 42-40 59-4 1-8-1-10-8"/>
+  <path fill="#E01844" d="M-14 26h28l-2 5h-24Z"/>
+ </g>
+ <g id="fir"><path fill="#532652" d="M0-75C-5-74-16-1-2-11v11h4v-11C14-6 6-73 0-75Z"/><path d="M0-75q5 6 5 46L0-44Z" fill="#A7385B"/></g>
+ <g id="house">
+ <path d="M0 0v-21l15-15 15 15v21" fill="#FFEABE"/>
+ <path d="M30 0v-21h35V0Z" fill="#EA8051"/>
+ <path d="m-4-20 17-19h39l17 19H30L14-35 1-20Z" fill="#AD3055"/>
+ <path d="M13 0v-14h6V0Zm23-10v-5h5v5zm14 0v-5h5v5Z" fill="#602457"/>
+ </g>
+</defs>
+<path fill="url(#air)" d="M0 0h1000v420H0z"/>
+<circle cx="375" cy="167" r="102" fill="#FFF7B7" opacity=".46"/>
+<circle cx="375" cy="167" r="86" fill="#FFF9D8"/>
+<g fill="#FFF8E2" opacity=".77">
+ <path d="m-20 84 59-2q16-13 26-8c12-24 52-29 77-2 22-3 36 1 48 8l72 3Z"/>
+ <path d="m405 51 45-1q8-9 21-6c21-21 53-21 68 0l19 4 30 3Z"/>
+ <path d="M745 120h103c3-5 9-8 25-8 6-20 42-30 57-5 21-3 32 2 41 8l72 5Z"/>
+ <path d="m291 142 184-3 143 4-82 1z"/>
+</g>
+<path fill="#FFA584" d="m0 143 142 17 81-17 73 18 53 29 86-30 52-11 96 26 92-22 38-3 62 15 63-29 162 20v253H0Z"/>
+<path fill="url(#haze)" d="M0 117q73-15 148 24l166 63q30 13 131 0t141-29q54-22 126-2 82 32 144-7 67-42 144-46v300H0Z"/>
+<path fill="#F7A588" d="M279 210q121-20 240-4c124 16 187-26 343 0l138 20v70H0v-88Z"/>
+<path fill="#E37D89" d="M0 182c168-9 294 43 412 44 216 1 425-78 588-15v96H0Z"/>
+<path fill="#953C72" d="M0 159q81 12 155 41t198 41l150 30q95-71 176-50 223 22 321-49v248H0Z"/>
+<path fill="#FDAC58" d="M0 196q64-2 193 54t244 25q155-49 288-29 160 21 275-14v188H0Z"/>
+<path fill="#FFC567" d="M0 237c195 8 244 38 395 77 202 53 457-105 605-73v179H0Z"/>
+<path fill="url(#field)" d="M0 192c68-14 276 89 456 105 264 24 386-62 544-50v173H0Z"/>
+<path fill="#FFCE6E" d="M0 287c136-3 402 54 612 20 154-25 207-8 388-53v166H0Z"/>
+<path fill="#F08348" d="M294 420q171-87 264-93l-144 93zm241 0q75-79 119-91l-64 91zm167 0 39-100 35 100zM39 420q199-73 375-85L210 420Z"/>
+<use href="#house" transform="translate(305 274) scale(.86)"/>
+<use href="#house" transform="translate(365 283) scale(1.3)"/>
+<use href="#house" transform="translate(452 287) scale(.86)"/>
+<use href="#fir" transform="translate(281 276) scale(.83)"/><use href="#fir" transform="translate(269 275) scale(1.3)"/>
+<use href="#fir" transform="translate(503 299) scale(1.38)"/><use href="#fir" transform="translate(524 302) scale(1.1)"/>
+<use href="#fir" transform="translate(542 301) scale(.9)"/>
+<path fill="url(#slope)" d="M0 224q128-3 259 42t267 56q-144-4-234 98H0Zm1000-11q-126 0-204 60t-171 89q234-39 375 58Z"/>
+<path fill="#752F69" d="M0 283q127-8 242 30 98 32 168 42L184 420H0Zm1000-12-133 43q-89 18-119 63 179-17 252 25Z"/>
+<g>
+ <use href="#fir" transform="translate(58 346) scale(3)"/><use href="#fir" transform="translate(109 332) scale(2.3)"/><use href="#fir" transform="translate(186 360) scale(1.2)"/>
+ <use href="#fir" transform="translate(852 352) scale(2.42)"/><use href="#fir" transform="translate(900 346) scale(1.8)"/><use href="#fir" transform="translate(945 356) scale(2.69)"/>
+</g>
+<path fill="#402045" d="M0 289q101 56 211 59t307 72H0Zm1000-2q-55 49-168 55t-251 78h419Z"/>
+<g stroke="#F75F42" stroke-width="5" stroke-linecap="round">
+ <path d="m102 366-5-12m27 22 1-8m140 21 8-9m456 12-2-6m17 0 4-13m173-21 2-19m-21 11-5-8"/>
+</g>
+<use href="#hot" transform="translate(682 165) scale(1.15)"/>
+<use href="#hot" transform="translate(559 170) scale(.48)"/>
+<use href="#hot" transform="translate(229 159) scale(.29)"/>
+<path stroke="#822756" stroke-linecap="round" stroke-width="2.6" d="M147 133q6 1 9 5 4-7 12-8m587-35q8-1 13 4 3-8 12-10m12-16q6 0 8 4 4-6 9-6"/>
+</svg>

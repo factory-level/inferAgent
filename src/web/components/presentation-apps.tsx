@@ -3,6 +3,7 @@ import { integrationMetadata } from '../../shared/integrations';
 import { reconnectable } from '../../shared/onboarding';
 import type { Presentation } from '../../shared/presentation';
 import { useAppSignIn } from '../hooks/use-app-sign-in';
+import { useAppConnections } from './external-apps';
 import { usePageData } from '../hooks/use-page-data';
 import { navigate } from '../lib/navigation';
 import { ConnectRow, SignInActions, signInIssue } from './connect-row';
@@ -10,13 +11,30 @@ import { ServiceLogo } from './service-logo';
 import { Button, Notice } from './ui';
 import type { Ref } from 'react';
 
-export function ConnectApps({
-  visual,
-  analyticsRef,
-}: {
+type AppCardProps = {
   visual: Extract<Presentation, { type: 'apps' }>;
   analyticsRef?: Ref<HTMLElement>;
-}) {
+};
+
+export function ConnectApps(props: AppCardProps) {
+  const connections = useAppConnections();
+  if (connections !== undefined) return <ConnectExternalApps {...props} />;
+  return (
+    <section
+      ref={props.analyticsRef}
+      className="message-presentation presentation-apps"
+      aria-label={props.visual.title}
+      data-analytics-private
+    >
+      <p>Your administrator manages app connections through inferOS Gatekeepers.</p>
+      <Button variant="outline" onClick={() => navigate('/apps')}>
+        View connections
+      </Button>
+    </section>
+  );
+}
+
+function ConnectExternalApps({ visual, analyticsRef }: AppCardProps) {
   const apps = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const entry = (slug: string) =>
