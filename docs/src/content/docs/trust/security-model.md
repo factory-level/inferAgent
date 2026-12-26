@@ -180,3 +180,15 @@ execution recheck current central admission. inferOS owns exact delegated approv
 results. A pending result is not success, and a timeout must not trigger an automatic write retry.
 Stopping native work does not cancel an already delegated action; reject it in inferOS.
 Production unattended delegation and multi-user isolation remain separate work.
+
+### Personal address tasks
+
+An integration can explicitly start a local worker for one principal, company, Space and
+connection generation. The worker listens on loopback with a per-process bearer secret.
+Ordinary startup leaves it off. A task can request only the supported reads and route
+calculation. It has no browser, desktop or business write operation.
+
+The worker asks the host to check admission and perform each read through the bound
+Gatekeeper session. It checks the returned call, task, run and binding before using the
+result. Stopping a task cancels outstanding work. When the binding changes, the host must
+retire the old worker before starting one for the replacement binding.

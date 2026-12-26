@@ -1,4 +1,5 @@
 import { logFailure } from './failure-log.ts';
+import { addressRead, type AddressRead } from '../ports/personal-address.ts';
 import type { Pool } from 'pg';
 import type { DecisionModel, DecisionQuestion, ModelReview } from '../ports/decisions.ts';
 import { withTurnLock, type TurnRef } from './thread.ts';
@@ -19,6 +20,18 @@ import {
 import { createTrustReview } from './trust-review.ts';
 
 export type TrustReason = 'background' | 'schedule' | 'unrequested' | 'rule';
+
+export function personalAddressRead(
+  selected: readonly AddressRead[],
+  connection: unknown,
+  tool: unknown,
+) {
+  const operation = addressRead.parse(tool);
+  const source = operation.startsWith('crm.') ? 'inferos:infercrm' : 'inferos:inferlab';
+  if (connection !== source || !selected.includes(operation))
+    throw new Error('This read was not admitted for the personal investigation.');
+  return operation;
+}
 
 const checkInstructions = `You decide whether an AI assistant may run one action for its user now. Reply with only JSON. For a read or private preparation, such as a search or a draft, reply {"run": true, "source": "read"} unless the user's words forbid it or ask to be asked first. For any other action reply {"terms": [{"user": "the user's constraint, quoted", "action": "the matching action value", "same": true or false}], "run": true or false, "source": "..."}: first list every material constraint the user set, such as an amount, date, time, recipient, account or condition, as terms (an empty list only when there is none), then decide run, and give source only when run is true.
 Any other action runs only when the user asked for it, or for an outcome it is a step of, on the target they named. A request covers every step its outcome needs there, however many calls that takes, such as each batch of a move or each file of a rename, and buying from a shop covers its basket, checkout and order there. It never covers another target or recipient, or an unrequested purchase, subscription, account, publication, deletion or settings change. A changed amount, date, recipient or condition is not covered; before excludes its endpoint and by includes it. Compare meaning across languages. Later user words change earlier ones: a request to be asked first is met once the user agrees to the action, and a later restriction removes earlier permission. Values the assistant looked up, such as a draft or record ID, are fine because you are not shown those records, but a payment that cannot be compared with the user's explicit limit does not run.

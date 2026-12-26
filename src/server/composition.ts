@@ -139,6 +139,14 @@ import { createPublicLinkPreviewProvider } from '../providers/public-web/link-pr
 import { createGoogleFlights } from '../providers/google-flights.ts';
 import type { FlightSearch } from '../ports/flights.ts';
 import { createAgentRuntime } from '../runtime/index.ts';
+import { mcpToolNames } from '../runtime/tools.ts';
+import { addressRead } from '../ports/personal-address.ts';
+import {
+  createAddressInvestigator,
+  restrictedComputer,
+  restrictedWorkspace,
+} from '../providers/inferos/personal-address.ts';
+import type { PersonalRuntime } from './personal-address-task.ts';
 import { coreSkills } from '../runtime/prompt.ts';
 import { createApp } from './app.ts';
 import { traceKey } from './access.ts';
@@ -258,6 +266,22 @@ import { createVaultAccess } from './vault-access.ts';
 import { createPayments } from './payments.ts';
 import { cachedIcons, registerLinkOpened } from './link-previews.ts';
 import { appPages } from '../shared/app-links.ts';
+export const createPersonalRuntime: PersonalRuntime = (task, servers, inputFor, authorize) => {
+  const names = new Map(
+    mcpToolNames(servers).flatMap(({ tools }) =>
+      tools.map(({ tool, name }) => [addressRead.parse(tool.name), name] as const),
+    ),
+  );
+  const investigator = createAddressInvestigator(task, names, inputFor);
+  const runtime = createAgentRuntime({
+    agent: investigator.agent,
+    workspace: restrictedWorkspace,
+    computer: restrictedComputer,
+    checkAccess: authorize,
+  });
+  return { ...runtime, take: investigator.take };
+};
+
 export interface ApplicationAdapters {
   gatekeeper?: GatekeeperTools;
   capture?: EvaluationCapture;
