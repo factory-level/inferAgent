@@ -1,22 +1,22 @@
 /* Modified by InferLab for the inferAgent local fork, 2026-11-29. */
 :root {
   color-scheme: light;
-  --background: #f6f5fb;
+  --background: #f6f8fc;
   --sidebar: #ffffff;
   --surface: #ffffff;
   --surface-overlay: #ffffff;
-  --surface-subtle: #eceaf6;
+  --surface-subtle: #e9edf8;
   --hover: #0f0e1a0d;
   --control-active: #0f0e1a1a;
-  --foreground: #141223;
-  --text-secondary: #5c5875;
+  --foreground: #141e35;
+  --text-secondary: #515f79;
   --disabled: #b6b2cc;
   --accent: #1d4ed8;
   --accent-soft: #2563eb1a;
   --primary: #2563eb;
   --primary-foreground: #ffffff;
   --chat-sent: #dbe9fd;
-  --border: #e0dded;
+  --border: #dfe5ef;
   --border-emphasized: #a7a2c0;
   --skeleton: #e0dded;
   --overlay: #0f0e1a80;
@@ -94,7 +94,7 @@
   --control-radius: 8px;
   --input-radius: 8px;
   --radius-full: 9999px;
-  --chat-radius: 28px;
+  --chat-radius: 20px;
   --card-radius: 12px;
   --dialog-radius: 12px;
   --control-height: 40px;
@@ -102,13 +102,13 @@
   --input-height: 40px;
   --menu-radius: 12px;
   --menu-item-radius: 8px;
-  --text-body: 14px;
+  --text-body: 15px;
   --text-control: 14px;
   --text-title: 32px;
   --page-inline: clamp(24px, 4vw, 48px);
   --page-width: 1184px;
   --chat-width: 880px;
-  --chat-action-size: 32px;
+  --chat-action-size: 36px;
   --chat-action-gap: 4px;
   --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-reveal: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -117,22 +117,22 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --background: #030208;
-  --sidebar: #0c0b16;
-  --surface: #161427;
+  --background: #0b1020;
+  --sidebar: #101627;
+  --surface: #161e34;
   --surface-overlay: #1c1a30;
-  --surface-subtle: #24213f;
+  --surface-subtle: #222d47;
   --hover: #93c5fd0f;
   --control-active: #93c5fd1f;
   --foreground: #eceaf6;
-  --text-secondary: #9b98b5;
+  --text-secondary: #b6bdd5;
   --disabled: #55526e;
   --accent: #93c5fd;
   --accent-soft: #60a5fa29;
   --primary: #60a5fa;
   --primary-foreground: #030208;
   --chat-sent: #16263f;
-  --border: #2c2946;
+  --border: #303d58;
   --border-emphasized: #4f4b70;
   --skeleton: #1b1930;
   --overlay: #030208cc;

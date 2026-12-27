@@ -161,8 +161,10 @@
     padding: 24px var(--page-inline) 40px;
   }
   .secondary-page .secondary-heading {
-    align-items: flex-start;
+    flex-flow: row wrap;
+    align-items: center;
     gap: 12px;
+    margin-bottom: 22px;
   }
   .secondary-heading-actions {
     gap: 0;

@@ -4,7 +4,48 @@
 }
 .usage-overview {
   display: grid;
+  gap: 14px;
+  padding: clamp(20px, 3vw, 32px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+.usage-overview .usage-sentence {
+  margin: 0;
+  line-height: 1.5;
+}
+.usage-overview .statement-summary {
+  color: var(--foreground);
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+.usage-preparation {
+  display: grid;
   gap: 12px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
+.spend-meter {
+  width: 100%;
+  height: 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: none;
+  appearance: none;
+}
+.spend-meter::-webkit-meter-bar {
+  height: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+.spend-meter::-webkit-meter-optimum-value {
+  border-radius: 8px;
+  background: var(--primary);
+}
+.spend-meter::-moz-meter-bar {
+  border-radius: 8px;
+  background: var(--primary);
 }
 .usage-load-more {
   display: flex;

@@ -297,6 +297,28 @@ function MonthlyLimit({
   );
 }
 
+function SpendMeter({
+  spent,
+  allowance,
+  label,
+}: {
+  spent: number;
+  allowance: number;
+  label: string;
+}) {
+  if (!(allowance > 0)) return null;
+  return (
+    <meter
+      className="spend-meter"
+      min={0}
+      max={allowance}
+      value={Math.min(allowance, Math.max(0, spent))}
+      aria-label={label}
+      aria-valuetext={`${money(spent)} of ${money(allowance)}`}
+    />
+  );
+}
+
 function UsageSummary({
   view,
   plan,
@@ -325,28 +347,35 @@ function UsageSummary({
     />
   );
   const preparationLimit = view.preparation && (
-    <p className="usage-sentence">
-      Automatic preparation has used {money(view.preparation.spentUsd)} of{' '}
-      <StatementValue
-        text={money(view.preparation.monthlyUsd)}
-        label="Monthly preparation allowance"
-      >
-        {(close) => (
-          <MonthlyLimit
-            view={view}
-            resets={resets}
-            preparation
-            onSaved={() => {
-              close();
-              onSaved();
-            }}
-          />
-        )}
-      </StatementValue>{' '}
-      this month{view.preparation.reached ? ' and is paused' : ''}.
-      {Boolean(view.preparation.reservedUsd) &&
-        ` ${money(view.preparation.reservedUsd!)} is held for requests without a final cost.`}
-    </p>
+    <div className="usage-preparation">
+      <p className="usage-sentence">
+        Automatic preparation has used {money(view.preparation.spentUsd)} of{' '}
+        <StatementValue
+          text={money(view.preparation.monthlyUsd)}
+          label="Monthly preparation allowance"
+        >
+          {(close) => (
+            <MonthlyLimit
+              view={view}
+              resets={resets}
+              preparation
+              onSaved={() => {
+                close();
+                onSaved();
+              }}
+            />
+          )}
+        </StatementValue>{' '}
+        this month{view.preparation.reached ? ' and is paused' : ''}.
+        {Boolean(view.preparation.reservedUsd) &&
+          ` ${money(view.preparation.reservedUsd!)} is held for requests without a final cost.`}
+      </p>
+      <SpendMeter
+        label="Preparation spending"
+        spent={view.preparation.spentUsd}
+        allowance={view.preparation.monthlyUsd}
+      />
+    </div>
   );
   if (plan)
     return (
@@ -365,7 +394,6 @@ function UsageSummary({
     );
   return (
     <div className="usage-overview">
-      {preparationLimit}
       <p className="statement-summary usage-sentence">
         Your usage is{' '}
         <StatementValue
@@ -393,6 +421,14 @@ function UsageSummary({
         )}
         .
       </p>
+      {limit && (
+        <SpendMeter
+          label={`API spending in ${name}`}
+          spent={month.spentUsd}
+          allowance={limit.monthlyUsd}
+        />
+      )}
+      {preparationLimit}
       {month.planUsage && (
         <p className="usage-plan-note">Plan usage this month is separate from API spending.</p>
       )}

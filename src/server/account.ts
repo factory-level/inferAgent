@@ -29,6 +29,7 @@ export function createAccountSession(options: {
   onboardingMissing?(): Promise<'brain' | 'email' | null>;
   traces?: boolean;
   onTraces?(enabled: boolean): void;
+  externalApps?: boolean;
   updatesEmail?: boolean;
 }) {
   const user = options.localUser;
@@ -132,6 +133,7 @@ export function createAccountSession(options: {
           developer: Boolean(options.developerIds?.has(owner)),
           turnTraces: Boolean(options.turnTraceIds?.has(owner)),
           traces: options.traces === true,
+          externalApps: options.externalApps === true,
           updatesEmail: options.updatesEmail === true,
         },
         ...(analytics && {

@@ -23,6 +23,7 @@ export interface SessionResponse {
   settings: (AccountSettings & { usageDataRevision?: string }) | null;
   capabilities: {
     developer: boolean;
+    externalApps?: boolean;
     turnTraces?: boolean;
     traces: boolean;
     updatesEmail: boolean;

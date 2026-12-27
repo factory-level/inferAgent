@@ -503,16 +503,12 @@ export function Scheduled({
             </div>
           ) : empty ? (
             <section className="schedule-empty" aria-labelledby="schedule-empty-title">
-              <span className="schedule-empty-icon" aria-hidden="true">
-                <CalendarClock size={32} />
-              </span>
-              <h2 id="schedule-empty-title">Your first schedule</h2>
-              <p>
-                Set up a reminder, a regular summary or a check-in. inferAgent will help you work
-                out what to do and when.
-              </p>
-              <NewPlan onAsk={onAsk} />
-              <span className="schedule-empty-note">Start with a conversation.</span>
+              <div>
+                <h2 id="schedule-empty-title">Your first schedule</h2>
+                <p>Ask inferAgent to send a reminder, a regular summary or a check-in.</p>
+                <NewPlan onAsk={onAsk} />
+              </div>
+              <img src="/orchard.svg" alt="" width="1000" height="420" />
             </section>
           ) : (
             <p className="muted">No upcoming schedules.</p>

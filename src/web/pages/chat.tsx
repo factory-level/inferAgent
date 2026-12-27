@@ -11,7 +11,15 @@ import {
   type SetStateAction,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { ArrowDown, Check, CornerUpLeft, LoaderCircle, Repeat, Route } from '../components/icons';
+import {
+  ArrowDown,
+  ArrowUpRight,
+  Check,
+  CornerUpLeft,
+  LoaderCircle,
+  Repeat,
+  Route,
+} from '../components/icons';
 import { TraceDrawer } from '../components/trace-drawer';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import type {
@@ -43,6 +51,7 @@ import { FeedbackLauncher } from '../components/feedback-discovery';
 import { Button, Notice } from '../components/ui';
 import type { ModelSelection } from '../../shared/models';
 import { desktopSettingsAvailable } from '../lib/desktop';
+import { useAppConnections } from '../components/external-apps';
 import { usePageData } from '../hooks/use-page-data';
 import { api, apiResponse, ApiError, errorMessage, post, responseError } from '../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../lib/analytics';
@@ -236,6 +245,11 @@ function TaskCards({
           onClick={() => onStart(task, suggestions.tasks.indexOf(task))}
         >
           <span className="task-title">{task.title}</span>
+          {state === 'idle' && (
+            <span className="task-send">
+              Send <ArrowUpRight size={15} aria-hidden="true" />
+            </span>
+          )}
           {(task.source !== 'web' || task.kind === 'ongoing' || state !== 'idle') && (
             <span className="task-meta">
               {task.source !== 'web' && (
@@ -364,7 +378,7 @@ export function Chat({
     setTraceOpen(open);
     writeUiPreference('nod.trace-open', String(open));
   }
-  const { data: connections } = usePageData<Connection[]>('/api/apps');
+  const connections = useAppConnections();
   const { data: trust, refresh: refreshTrust } = usePageData<TrustView>('/api/trust');
   const trustRefreshKey = state.turns.map((turn) => `${turn.id}:${turn.status}`).join(',');
   const spendingPaused = trust?.limit?.reached === true;
@@ -1011,6 +1025,14 @@ export function Chat({
       (message.cardChoice || cardOptionTexts.get(message.replyTo.id)!.has(message.text))
     )
       cardChoices.set(message.replyTo.id, message.text);
+  const starter =
+    !hasEarlier &&
+    !working &&
+    !sending &&
+    !focusTarget &&
+    allMessages.length <= 3 &&
+    allMessages.every((message) => message.role === 'assistant') &&
+    allMessages.some((message) => message.suggestions);
   const lastOwnerIndex = visibleMessages.findLastIndex((message) => message.role === 'user');
   const fileKey = visibleMessages
     .map(
@@ -1092,11 +1114,12 @@ export function Chat({
   ]);
   useLayoutEffect(() => {
     if (unreadPending && unreadPositioned.current !== unreadVisit) return;
-    if (stickToBottom.current && !window.getSelection()?.toString())
+    if (!starter && stickToBottom.current && !window.getSelection()?.toString())
       bottom.current?.scrollIntoView({ behavior: 'instant', block: 'end' });
     else updateAway();
     reportRead();
   }, [
+    starter,
     state.messages,
     state.activity,
     holding,
@@ -2193,6 +2216,7 @@ export function Chat({
     if (!element || !visible || !element.clientHeight) return;
     if (unreadPending && unreadPositioned.current !== unreadVisit) return;
     if (
+      !starter &&
       stickToBottom.current &&
       !returning.current &&
       !window.getSelection()?.toString() &&
@@ -2336,6 +2360,12 @@ export function Chat({
           onKeyDown={cancelReturn}
         >
           <div className="conversation-column">
+            {starter && (
+              <div className="chat-intro">
+                <h2>What’s on your mind?</h2>
+                <img src="/flight.svg" width="1000" height="420" alt="" />
+              </div>
+            )}
             {unreadError && (
               <div className="history-control">
                 <Tooltip content={unreadError}>
@@ -2676,7 +2706,7 @@ export function Chat({
           </div>
         </div>
         <div className="chat-bottom conversation-column">
-          {(canReturn || away || onReturnToMemory) && (
+          {(canReturn || (away && !starter) || onReturnToMemory) && (
             <div className="chat-jump-actions">
               {onReturnToMemory && (
                 <Button
@@ -2709,7 +2739,7 @@ export function Chat({
                   Return to previous position
                 </Button>
               )}
-              {away && (
+              {away && !starter && (
                 <Button
                   className={`jump-latest${unseen ? ' has-unseen' : ''}`}
                   variant="outline"

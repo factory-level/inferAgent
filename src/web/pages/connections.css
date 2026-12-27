@@ -1,28 +1,91 @@
 /* Modified by InferLab for the inferAgent local fork, 2026-11-29. */
 .managed-connections {
   display: grid;
-  gap: 20px;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   list-style: none;
   padding: 0;
-  margin: 24px 0;
+  margin: 16px 0 24px;
 }
 .managed-connections li {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
+  background: var(--surface);
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.managed-connections strong {
+  color: var(--foreground);
+  font-size: 17px;
 }
 .managed-connections img {
   flex-shrink: 0;
 }
 
-.connections-page > p {
-  color: var(--muted-foreground);
-  line-height: 1.6;
+.connection-intro {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 46%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.connection-intro img {
+  width: 100%;
+  height: 100%;
+  min-height: 124px;
+  grid-area: 1/2;
+  object-fit: cover;
+}
+.connection-intro p {
+  padding: clamp(18px, 3vw, 32px);
+  margin: 0;
+  grid-area: 1/1;
+  font-size: 18px;
+  font-weight: 550;
+  color: var(--foreground);
+  line-height: 1.4;
+}
+@media (max-width: 620px) {
+  .connection-intro {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .connection-intro img {
+    grid-area: 1/1;
+    height: auto;
+    min-height: 0;
+  }
+  .connection-intro p {
+    grid-area: 2/1;
+    font-size: 16px;
+  }
+  .managed-connections li {
+    padding: 16px;
+  }
 }
 .connections-page > a {
-  display: inline-block;
-  margin-top: 16px;
-  color: var(--link);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  font-weight: 560;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  text-decoration: none;
+  line-height: 1.4;
+}
+.connections-page > a:hover {
+  background: var(--primary-hover);
+  text-decoration: none;
+}
+.connections-page > a:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
 }

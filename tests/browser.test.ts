@@ -3655,6 +3655,7 @@ describe('native browser controls', { concurrency: 3 }, () => {
       const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
       const directory = await mkdtemp(join(tmpdir(), 'nod-private-entry-'));
       const native = createAgentBrowserComputer({
+        browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
         dataRoot: directory,
         privateNetwork: true,
         headless: true,
@@ -9408,6 +9409,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(document.activeElement, choices[2]);
         await render(h(Tooltip, { content: 'Moving control', forceOpen: true }, h('button', { id: 'moving-anchor' }, 'Move')));
         const tooltip = document.querySelector('[role="tooltip"]');
+        assert.equal(tooltip.parentElement, document.body);
         const first = Number.parseFloat(tooltip.style.left);
         left += 120;
         window.dispatchEvent(new Event('resize'));
@@ -9428,6 +9430,19 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(clicked, 0);
         await key(target, 'Escape');
         assert.equal(document.querySelector('[role="tooltip"]'), null);
+        await render(h('section', { 'data-tooltip-host': true, 'aria-label': 'Settings' },
+          h(Tooltip, { content: 'One mention' }, h('button', null, 'Mentioned once'))));
+        const filter = document.querySelector('section button');
+        await act(async () => filter.focus());
+        await tick();
+        const hint = document.querySelector('section > [role="tooltip"]');
+        assert.ok(hint);
+        assert.equal(filter.getAttribute('aria-describedby'), hint.id);
+        const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        await act(async () => filter.dispatchEvent(escape));
+        assert.equal(escape.defaultPrevented, true);
+        assert.equal(document.querySelector('[role="tooltip"]'), null);
+        assert.equal(document.activeElement, filter);
       } finally {
         await act(async () => root.unmount());
         dom.window.close();

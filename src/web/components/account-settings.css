@@ -94,6 +94,15 @@
   padding-inline: 12px;
   color: var(--muted-foreground);
 }
+.settings-back kbd {
+  margin-inline-start: auto;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 0.8125rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
 .settings-main {
   display: flex;
   flex: 1;
@@ -559,6 +568,16 @@
   .settings-sidebar > nav {
     flex-direction: row;
     overflow-x: auto;
+    margin: -6px -16px;
+    padding: 6px 16px;
+    scroll-padding-inline: 16px;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black 10px,
+      black calc(100% - 10px),
+      transparent
+    );
     gap: 4px;
     scrollbar-width: none;
   }
@@ -575,10 +594,8 @@
   .settings-nav-item:nth-child(n) {
     margin-top: 0;
   }
-  .settings-sidebar > .tooltip-trigger:has(.settings-back) {
-    position: absolute;
-    top: 12px;
-    left: 12px;
+  .settings-back kbd {
+    display: none;
   }
   .settings-back.button {
     position: absolute;

@@ -80,6 +80,9 @@ test('setup resources cannot read other origins or local files', () => {
     'nod-setup://app/%2fetc%2fpasswd',
     'nod-setup://app/index.html/extra',
     'nod-setup://app/package.json',
+    'nod-setup://app/other.svg',
+    'nod-setup://app/folder/bridge.svg',
+    'nod-setup://other/flight.svg',
   ])
     assert.equal(setupResource(value), undefined);
 });
@@ -2012,6 +2015,16 @@ test('native Welcome waits for local selection and the database before system-ke
     loaded.resolve();
     storage.resolve();
     await f.close();
+  }
+});
+
+test('the packaged setup screen can load its local marks and illustrations', async (t) => {
+  const output = await mkdtemp(join(tmpdir(), 'nod-setup-art-'));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  await buildDesktopUI(output);
+  for (const file of ['favicon.svg', 'inferlab-mark.svg', 'flight.svg', 'bridge.svg']) {
+    assert.equal(setupResource(`nod-setup://app/${file}`), file);
+    assert.match(await readFile(join(output, file), 'utf8'), /<svg\b/);
   }
 });
 

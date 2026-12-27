@@ -71,6 +71,9 @@ export function createInferosGatekeeper(
   const config = configSchema.parse(JSON.parse(raw));
   const managementUrl = new URL(`/workspace/${config.workspaceId}`, config.origin);
   if (config.spaceId) managementUrl.searchParams.set('space', config.spaceId);
+  const connectionsUrl = new URL(managementUrl);
+  connectionsUrl.searchParams.set('w', String(config.gadgetId));
+  connectionsUrl.searchParams.set('showConnections', 'true');
   async function legacyGadget(api: RpcStub<Api>, token: string) {
     using user = await api.authenticate(token);
     if ((await user.whoami()).id !== config.userId)
@@ -114,6 +117,7 @@ export function createInferosGatekeeper(
   }
   return {
     managementUrl: managementUrl.href,
+    connectionsUrl: connectionsUrl.href,
     async servers(signal) {
       return Promise.all(
         ['inferlab', 'infercrm'].map(async (connection) => {

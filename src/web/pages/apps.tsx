@@ -7,10 +7,13 @@ export function Apps(props: { configuration?: Configuration; onAsk(text: string)
       <header className="page-heading secondary-heading">
         <h1>Connections</h1>
       </header>
-      <p>Connections are managed centrally through inferOS Gatekeepers.</p>
+      <div className="connection-intro">
+        <img src="/bridge.svg" alt="" />
+        <p>Review what inferAgent can use and manage access in inferOS.</p>
+      </div>
       <ul className="managed-connections" aria-label="Base Gatekeepers">
         <li>
-          <img src="/inferlab-mark.svg" alt="" width="28" height="28" />
+          <img src="/inferlab-mark.svg" alt="" width="32" height="32" />
           <span>
             <strong>inferlab</strong>
             <br />
@@ -18,7 +21,7 @@ export function Apps(props: { configuration?: Configuration; onAsk(text: string)
           </span>
         </li>
         <li>
-          <img src="/inferlab-mark.svg" alt="" width="28" height="28" />
+          <img src="/infercrm.svg" alt="" width="32" height="32" />
           <span>
             <strong>inferCRM</strong>
             <br />
@@ -26,10 +29,9 @@ export function Apps(props: { configuration?: Configuration; onAsk(text: string)
           </span>
         </li>
       </ul>
-      <p>Access, tool grants and write approvals are managed in inferOS.</p>
       {props.configuration?.gatekeeperUrl ? (
         <a href={props.configuration.gatekeeperUrl} target="_blank" rel="noopener noreferrer">
-          Manage connections in inferOS
+          Manage connections in inferOS <span aria-hidden="true">↗</span>
         </a>
       ) : (
         <p>The inferOS connection has not been configured for this local runtime.</p>

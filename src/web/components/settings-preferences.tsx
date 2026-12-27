@@ -297,11 +297,8 @@ export function GeneralPreferences({
         <header className="settings-subheading">
           <h3 id={`${id}-date`}>Date & time</h3>
           {format && (
-            <time
-              className="settings-date-example"
-              dateTime={example.toISOString()}
-              aria-label="Date and time example"
-            >
+            <time className="settings-date-example" dateTime={example.toISOString()}>
+              <span className="sr-only">Date and time example </span>
               <span>{formatCalendarDate(dayKey(example, format), format)}</span>
               <span>{formatTime(example, format)}</span>
             </time>

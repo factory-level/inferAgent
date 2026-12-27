@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<title>CRM</title>
+ <defs>
+   <linearGradient id="tile" x1=".4" x2=".65" y2="1">
+     <stop stop-color="#FF9772"/><stop offset="1" stop-color="#D03255"/>
+   </linearGradient>
+ </defs>
+ <rect x="1" y="1" width="62" height="62" rx="17" fill="url(#tile)"/>
+ <path d="M2 30V18Q2 2 18 2h28q16 0 16 16v15Q28 19 2 30Z" fill="#FFF" opacity=".08"/>
+ <circle cx="40" cy="25" r="8" fill="#FFE5D5"/><path d="M27 46a14 14 0 0 1 28 0c0 5-28 5-28 0Z" fill="#FFD1BA"/>
+ <circle cx="25" cy="21.5" r="9.5" fill="#FFF"/><path d="M9 46c1-9 7-14 16-14s15 5 16 14c0 7-32 7-32 0Z" fill="white"/>
+ <path d="M28 46c.5-5 3-9 7-11 4 3 6 6 6 11q0 3-8 4-6-1-5-4Z" fill="#FFA28D"/>
+</svg>

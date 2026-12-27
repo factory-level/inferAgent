@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Connection } from '../../shared/contracts';
+import { useAppConnections } from './external-apps';
 import { integrationServices } from '../../shared/integrations';
 import { usePageData } from '../hooks/use-page-data';
 import { ServiceLogo } from './service-logo';
@@ -36,7 +36,7 @@ function shuffled<T>(items: T[]) {
 }
 
 export function ScheduleIdeas({ first, onAsk }: { first: boolean; onAsk(text: string): void }) {
-  const { data: connections } = usePageData<Connection[]>('/api/apps');
+  const connections = useAppConnections();
   const { data: personal, loading } = usePageData<{ ideas: Idea[] }>('/api/schedules/ideas');
   const [order] = useState(() => shuffled(ideas));
   const connected = new Set(
